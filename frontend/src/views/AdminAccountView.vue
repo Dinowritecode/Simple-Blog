@@ -6,8 +6,9 @@
 //   · 名称、邮箱 → PUT /api/user/profile（前端同步更新 useAuth 里的 user）
 //   · 密码       → PUT /api/user/password（要验证原密码）
 // ============================================================
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api } from '../api'
+import { splitName } from '../utils/splitName'
 import { useAuth } from '../composables/useAuth'
 import { useToast } from '../composables/useToast'
 
@@ -16,6 +17,8 @@ const { toast } = useToast()
 
 const username = ref('')   // 登录名（站长名称）
 const nickname = ref('')   // 对外昵称
+// 昵称实时预览：| 前半段走主题色
+const nickParts = computed(() => (nickname.value.trim() ? splitName(nickname.value.trim()) : { pre: '', main: '' }))
 const email = ref('')
 // 站长资料（星座 / 年龄由后端按出生日期算出来）
 const profile = ref({ birthday: '', gender: '', github: '', contact: '', bio: '', zodiac: '', age: 0 })
@@ -134,190 +137,262 @@ async function savePwd() {
 </script>
 
 <template>
-  <div class="account">
-    <header class="acc-head">
-      <h1>设置</h1>
-      <p>站长资料与登录密码</p>
+  <div class="adm-page">
+    <header class="adm-hero">
+      <div class="adm-hero-text">
+        <span class="adm-kicker">Account</span>
+        <h1><span class="title-bar"></span>设置</h1>
+        <p>站长的对外资料与账号安全。每张卡片独立保存，互不影响。</p>
+      </div>
+      <div class="adm-hero-actions">
+        <div class="me-chip">
+          <span class="avatar" style="--avatar-size: 40px">
+            <img v-if="avatarUrl" :src="avatarUrl" alt="" />
+            <span v-else class="acc-avatar-letter">{{ avatarLetter }}</span>
+          </span>
+          <span class="me-text">
+            <b>{{ displayName }}<i class="badge-admin">站长</i></b>
+            <small>{{ user?.email }}</small>
+          </span>
+        </div>
+      </div>
     </header>
 
-    <!-- 站长名称 -->
-    <!-- 站长名称（登录名）：只用于登录，不对外显示 -->
-    <section class="card">
-      <div class="card-head">
-        <h2>站长名称</h2>
-        <span class="hint">登录用的账号名，不对外显示；3–32 位，只能是字母 / 数字 / 下划线 / 短横线</span>
+    <!-- ================= ① 对外资料 ================= -->
+    <section class="adm-section">
+      <div class="adm-section-head">
+        <h2><span class="title-bar"></span>对外资料</h2>
+        <span class="en">Profile</span>
+        <span class="sub">显示在首页首屏、资料卡、导航栏和评论区</span>
       </div>
-      <div class="row">
-        <input v-model="username" class="inp" type="text" maxlength="32" placeholder="admin" />
-        <button class="btn" :disabled="savingUser" @click="saveUsername">
-          {{ savingUser ? '保存中…' : '保存' }}
-        </button>
+      <div class="adm-grid cols-3">
+        <!-- 昵称 -->
+        <div class="adm-card">
+          <div class="adm-card-head">
+            <span class="adm-ico" aria-hidden="true">🌸</span>
+            <div class="adm-card-title">
+              <h3>昵称</h3>
+              <p>用 <code>|</code> 分隔主题色 / 正文两部分，如 <code>凛冬|RinEyce</code></p>
+            </div>
+          </div>
+          <div class="adm-card-body">
+            <div class="nick-preview">
+              <span class="avatar" style="--avatar-size: 56px">
+                <img v-if="avatarUrl" :src="avatarUrl" alt="" />
+                <span v-else class="acc-avatar-letter">{{ avatarLetter }}</span>
+              </span>
+              <span class="nick-preview-name">
+                <span class="accent">{{ nickParts.pre }}</span>{{ nickParts.main || (nickParts.pre ? '' : '未设置') }}
+              </span>
+            </div>
+            <input v-model="nickname" class="adm-input" type="text" maxlength="30" placeholder="昵称" />
+          </div>
+          <div class="adm-card-foot">
+            <span class="adm-hint">头像在前台右上角「个人资料」里更换</span>
+            <div class="btns">
+              <button class="btn-sm" :disabled="savingName" @click="saveName">
+                {{ savingName ? '保存中…' : '保存' }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 站长资料 -->
+        <div class="adm-card span-2">
+          <div class="adm-card-head">
+            <span class="adm-ico" aria-hidden="true">🪪</span>
+            <div class="adm-card-title">
+              <h3>站长资料</h3>
+              <p>同步到首页左侧资料卡；星座和年龄由出生日期自动得出。</p>
+            </div>
+          </div>
+          <div class="adm-card-body">
+            <div class="profile-grid">
+              <label class="f">
+                <span>出生日期</span>
+                <input v-model="profile.birthday" class="adm-input" type="date" />
+              </label>
+              <label class="f">
+                <span>星座（自动）</span>
+                <input :value="profile.zodiac || '—'" class="adm-input" type="text" readonly />
+              </label>
+              <label class="f">
+                <span>年龄（自动）</span>
+                <input :value="profile.age ? profile.age + ' 岁' : '—'" class="adm-input" type="text" readonly />
+              </label>
+              <label class="f">
+                <span>性别</span>
+                <input v-model="profile.gender" class="adm-input" type="text" maxlength="8" placeholder="男 / 女 / 保密" />
+              </label>
+              <label class="f">
+                <span>GitHub 主页</span>
+                <input v-model="profile.github" class="adm-input" type="text" placeholder="https://github.com/xxx" />
+              </label>
+              <label class="f">
+                <span>联系方式</span>
+                <input v-model="profile.contact" class="adm-input" type="text" placeholder="QQ / 微信 / Telegram…" />
+              </label>
+              <label class="f wide">
+                <span>资料卡简介</span>
+                <input v-model="profile.bio" class="adm-input" type="text" maxlength="200" placeholder="一句话介绍自己" />
+              </label>
+            </div>
+          </div>
+          <div class="adm-card-foot">
+            <span class="adm-hint">保存后首页资料卡立即更新</span>
+            <div class="btns">
+              <button class="btn-sm" :disabled="savingProfile" @click="saveProfile">
+                {{ savingProfile ? '保存中…' : '保存资料' }}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- 昵称：对外显示的名字 / 头像 -->
-    <section class="card">
-      <div class="card-head">
-        <h2>昵称</h2>
-        <span class="hint">对外显示在首页首屏、导航栏和评论区；用 <code>|</code> 分隔蓝色/白色两部分，如 <code>凛冬|RinEyce</code></span>
+    <!-- ================= ② 账号安全 ================= -->
+    <section class="adm-section">
+      <div class="adm-section-head">
+        <h2><span class="title-bar"></span>账号安全</h2>
+        <span class="en">Security</span>
+        <span class="sub">登录凭据，只有你自己能看到</span>
       </div>
-      <div class="row">
-        <span class="avatar" style="--avatar-size: 44px">
-          <img v-if="avatarUrl" :src="avatarUrl" alt="" />
-          <span v-else class="acc-avatar-letter">{{ avatarLetter }}</span>
-        </span>
-        <input v-model="nickname" class="inp" type="text" maxlength="30" placeholder="昵称" />
-        <button class="btn" :disabled="savingName" @click="saveName">
-          {{ savingName ? '保存中…' : '保存' }}
-        </button>
-      </div>
-    </section>
+      <div class="adm-grid cols-3">
+        <!-- 登录名 -->
+        <div class="adm-card">
+          <div class="adm-card-head">
+            <span class="adm-ico" aria-hidden="true">👤</span>
+            <div class="adm-card-title">
+              <h3>登录名</h3>
+              <p>只用于登录、不对外显示；3–32 位字母 / 数字 / <code>_</code> / <code>-</code></p>
+            </div>
+          </div>
+          <div class="adm-card-body">
+            <input v-model="username" class="adm-input mono" type="text" maxlength="32" placeholder="admin" />
+          </div>
+          <div class="adm-card-foot">
+            <span class="adm-hint">改后下次用新名字登录</span>
+            <div class="btns">
+              <button class="btn-sm" :disabled="savingUser" @click="saveUsername">
+                {{ savingUser ? '保存中…' : '保存' }}
+              </button>
+            </div>
+          </div>
+        </div>
 
+        <!-- 邮箱 -->
+        <div class="adm-card">
+          <div class="adm-card-head">
+            <span class="adm-ico" aria-hidden="true">✉️</span>
+            <div class="adm-card-title">
+              <h3>邮箱</h3>
+              <p>同样可用于登录（首页 / 后台都可以填邮箱）。</p>
+            </div>
+          </div>
+          <div class="adm-card-body">
+            <input v-model="email" class="adm-input" type="email" placeholder="you@example.com" />
+          </div>
+          <div class="adm-card-foot">
+            <span class="adm-hint">需为有效邮箱格式</span>
+            <div class="btns">
+              <button class="btn-sm" :disabled="savingEmail" @click="saveEmail">
+                {{ savingEmail ? '保存中…' : '保存' }}
+              </button>
+            </div>
+          </div>
+        </div>
 
-    <!-- 站长资料：与首页资料卡同步（星座 / 年龄由出生日期自动算） -->
-    <section class="card">
-      <div class="card-head">
-        <h2>站长资料</h2>
-        <span class="hint">同步到首页资料卡；星座和年龄由出生日期自动得出</span>
-      </div>
-      <div class="grid">
-        <label class="f">
-          <span>出生日期</span>
-          <input v-model="profile.birthday" type="date" />
-        </label>
-        <label class="f">
-          <span>星座（自动）</span>
-          <input :value="profile.zodiac || '—'" type="text" readonly />
-        </label>
-        <label class="f">
-          <span>年龄（自动）</span>
-          <input :value="profile.age ? profile.age + ' 岁' : '—'" type="text" readonly />
-        </label>
-        <label class="f">
-          <span>性别</span>
-          <input v-model="profile.gender" type="text" maxlength="8" placeholder="男 / 女 / 保密" />
-        </label>
-        <label class="f">
-          <span>GitHub 主页</span>
-          <input v-model="profile.github" type="text" placeholder="https://github.com/xxx" />
-        </label>
-        <label class="f">
-          <span>联系方式</span>
-          <input v-model="profile.contact" type="text" placeholder="QQ / 微信 / Telegram…" />
-        </label>
-        <label class="f wide">
-          <span>资料卡简介</span>
-          <input v-model="profile.bio" type="text" maxlength="200" placeholder="一句话介绍自己" />
-        </label>
-      </div>
-      <div class="row end">
-        <button class="btn" :disabled="savingProfile" @click="saveProfile">
-          {{ savingProfile ? '保存中…' : '保存资料' }}
-        </button>
-      </div>
-    </section>
-    <!-- 邮箱 -->
-    <section class="card">
-      <div class="card-head">
-        <h2>邮箱</h2>
-        <span class="hint">用于登录（首页 / 后台都可以填邮箱）</span>
-      </div>
-      <div class="row">
-        <input v-model="email" class="inp" type="email" placeholder="you@example.com" />
-        <button class="btn" :disabled="savingEmail" @click="saveEmail">
-          {{ savingEmail ? '保存中…' : '保存' }}
-        </button>
-      </div>
-    </section>
-
-    <!-- 密码 -->
-    <section class="card">
-      <div class="card-head">
-        <h2>登录密码</h2>
-        <span class="hint">至少 6 位，改完立即生效</span>
-      </div>
-      <div class="col">
-        <input v-model="oldPwd" class="inp" type="password" autocomplete="current-password" placeholder="当前密码" />
-        <input v-model="newPwd" class="inp" type="password" autocomplete="new-password" placeholder="新密码" />
-        <input v-model="newPwd2" class="inp" type="password" autocomplete="new-password" placeholder="再输入一次新密码" />
-        <p v-if="pwdError" class="err">{{ pwdError }}</p>
-        <button class="btn" :disabled="savingPwd" @click="savePwd">
-          {{ savingPwd ? '更新中…' : '更新密码' }}
-        </button>
+        <!-- 密码 -->
+        <div class="adm-card">
+          <div class="adm-card-head">
+            <span class="adm-ico" aria-hidden="true">🔑</span>
+            <div class="adm-card-title">
+              <h3>登录密码</h3>
+              <p>至少 6 位，改完立即生效。</p>
+            </div>
+          </div>
+          <div class="adm-card-body pwd-col">
+            <input v-model="oldPwd" class="adm-input" type="password" autocomplete="current-password" placeholder="当前密码" />
+            <input v-model="newPwd" class="adm-input" type="password" autocomplete="new-password" placeholder="新密码" />
+            <input v-model="newPwd2" class="adm-input" type="password" autocomplete="new-password" placeholder="再输入一次新密码" />
+            <p v-if="pwdError" class="err">{{ pwdError }}</p>
+          </div>
+          <div class="adm-card-foot">
+            <span class="adm-hint">请妥善保管</span>
+            <div class="btns">
+              <button class="btn-sm" :disabled="savingPwd" @click="savePwd">
+                {{ savingPwd ? '更新中…' : '更新密码' }}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </div>
 </template>
 
 <style scoped>
-.account { max-width: 720px; }
-.acc-head { margin-bottom: 22px; }
-.acc-head h1 { font-size: 1.45rem; margin-bottom: 4px; }
-.acc-head p { color: var(--text-dim); font-size: 13.5px; }
-
-.card {
-  background: var(--card);
-  border: 1px solid var(--glass-border);
-  border-radius: 14px;
-  padding: 18px 20px;
-  margin-bottom: 16px;
-  box-shadow: var(--shadow);
-}
-.card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
-.card-head h2 { font-size: 15px; }
-.hint { font-size: 12.5px; color: var(--text-dim); }
-
-.row { display: flex; align-items: center; gap: 12px; }
-.col { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
-.col .inp { width: 100%; }
-.col .btn { align-self: flex-start; }
-
-.inp {
-  flex: 1;
-  min-width: 0;
-  padding: 10px 13px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 14.5px;
-  outline: none;
-  transition: border-color 0.18s ease;
-}
-.inp:focus { border-color: var(--accent); }
-
-.btn {
-  flex: none;
-  padding: 10px 20px;
-  border: 0;
+/* 页头右侧：当前站长小名片 */
+.me-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px 8px 8px;
   border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: filter 0.18s ease;
+  background: color-mix(in srgb, var(--card) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--glass-border));
 }
-.btn:hover:not(:disabled) { filter: brightness(1.06); }
-.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.me-chip .avatar { border: 1px solid var(--border); }
+.me-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.me-text b { font-size: 14px; }
+.me-text small { font-size: 11.5px; color: var(--text-dim); font-family: var(--font-mono); }
 
-.acc-avatar-letter { width: 100%; height: 100%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 18px; }
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.f { display: flex; flex-direction: column; gap: 5px; }
+.acc-avatar-letter {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 18px;
+}
+
+/* 昵称预览：头像 + 实时渲染的双色昵称 */
+.nick-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.nick-preview .avatar { border: 1px solid var(--border); }
+.nick-preview-name {
+  font-size: 17px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 站长资料：三列表单，简介占满一行 */
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+.f { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .f.wide { grid-column: 1 / -1; }
 .f > span { font-size: 12.5px; color: var(--text-dim); }
-.f input {
-  padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 14px;
-  font-family: inherit;
-  outline: none;
-}
-.f input:focus { border-color: var(--accent); }
-.f input[readonly] { color: var(--text-dim); background: var(--bg-alt); }
-.row.end { justify-content: flex-end; margin-top: 12px; }
+
+.mono { font-family: var(--font-mono); }
+.pwd-col { display: flex; flex-direction: column; gap: 10px; }
 .err { color: #e5484d; font-size: 12.5px; margin: 0; }
+
+@media (max-width: 640px) {
+  .profile-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
 </style>

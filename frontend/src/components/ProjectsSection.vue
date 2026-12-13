@@ -67,9 +67,13 @@ const projects = [
   display: flex;
   flex-direction: column;
   gap: 12px;
-  transition: transform 0.25s ease, border-color 0.25s ease;
+  transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
 }
-.project-card:hover { transform: translateY(-5px); border-color: var(--accent); }
+.project-card:hover {
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
+}
 
 .project-top { display: flex; align-items: center; gap: 10px; }
 .project-dot {
@@ -99,6 +103,12 @@ const projects = [
   font-size: 13.5px;
 }
 .project-stars { color: var(--text-dim); font-family: var(--font-mono); }
-.project-link { font-weight: 600; }
-.project-link:hover { text-decoration: underline; }
+.project-link {
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+.project-link:hover { text-decoration: none; transform: translateX(3px); }
 </style>

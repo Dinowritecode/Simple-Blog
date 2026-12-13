@@ -72,9 +72,13 @@ const stats = [
   border-radius: var(--radius);
   padding: 20px 24px;
   box-shadow: var(--shadow);
-  transition: transform 0.25s ease, border-color 0.25s ease;
+  transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
 }
-.stat:hover { transform: translateY(-3px); border-color: var(--accent); }
+.stat:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
+}
 
 .stat .num {
   display: block;

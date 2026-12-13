@@ -166,296 +166,407 @@ const tableRows = computed(() => {
 </script>
 
 <template>
-  <div class="backup-page">
-    <header class="page-head">
-      <h1>🗄️ 备份与迁移</h1>
-      <p class="page-desc">
-        把整站数据打成一个 zip 备份，或从备份整体恢复。
-        换服务器时在新机器上跑一次「恢复」即可 —— 数据库、文章正文、上传的图片一起搬过去。
-      </p>
+  <div class="adm-page">
+    <header class="adm-hero">
+      <div class="adm-hero-text">
+        <span class="adm-kicker">Backup &amp; Migrate</span>
+        <h1><span class="title-bar"></span>备份与迁移</h1>
+        <p>把整站数据打包成一份 zip 归档，或从备份整体恢复。换服务器时在新机器上执行一次恢复，数据库、文章正文与上传图片即可一并迁入。</p>
+      </div>
+      <div class="adm-hero-actions">
+        <button class="btn btn-ghost" type="button" :disabled="loading" @click="load">
+          🔄 刷新数据概览
+        </button>
+      </div>
     </header>
 
-    <div v-if="loading" class="state">加载中…</div>
+    <div v-if="loading" class="adm-state">加载中…</div>
 
     <template v-else-if="info">
-      <!-- ---------- 当前数据规模 ---------- -->
-      <section class="card">
-        <h2>当前数据</h2>
-        <div class="stats">
-          <div class="stat">
-            <span class="stat-n">{{ info.totalRows }}</span>
-            <span class="stat-l">数据库行（{{ tableRows.length }} 张表）</span>
-          </div>
-          <div class="stat">
-            <span class="stat-n">{{ info.posts }}</span>
-            <span class="stat-l">文章正文（{{ human(info.postsBytes) }}）</span>
-          </div>
-          <div class="stat">
-            <span class="stat-n">{{ info.uploads }}</span>
-            <span class="stat-l">上传文件（{{ human(info.uploadsBytes) }}）</span>
-          </div>
+      <!-- ================= ① 数据概览 ================= -->
+      <section class="adm-section">
+        <div class="adm-section-head">
+          <h2><span class="title-bar"></span>数据概览</h2>
+          <span class="en">Snapshot</span>
+          <span class="sub">当前站点可备份的数据规模</span>
         </div>
-        <div class="tables">
-          <span v-for="[name, n] in tableRows" :key="name" class="tbl">
-            {{ name }}<em>{{ n }}</em>
-          </span>
+
+        <div class="adm-card">
+          <div class="snap-stats">
+            <div class="snap-stat">
+              <span class="snap-ico" aria-hidden="true">🗃️</span>
+              <div class="snap-meta">
+                <b>{{ info.totalRows }}</b>
+                <span>数据库记录 · {{ tableRows.length }} 张表</span>
+              </div>
+            </div>
+            <div class="snap-stat">
+              <span class="snap-ico" aria-hidden="true">📝</span>
+              <div class="snap-meta">
+                <b>{{ info.posts }}</b>
+                <span>文章正文 · {{ human(info.postsBytes) }}</span>
+              </div>
+            </div>
+            <div class="snap-stat">
+              <span class="snap-ico" aria-hidden="true">🖼️</span>
+              <div class="snap-meta">
+                <b>{{ info.uploads }}</b>
+                <span>上传文件 · {{ human(info.uploadsBytes) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="tableRows.length" class="tables">
+            <span v-for="[name, n] in tableRows" :key="name" class="tbl">
+              {{ name }}<em>{{ n }}</em>
+            </span>
+          </div>
         </div>
       </section>
 
-      <!-- ---------- 导出 ---------- -->
-      <section class="card">
-        <h2>📤 导出备份</h2>
-        <p class="desc">
-          生成一个 zip 归档：<code>manifest.json</code> + <code>db/*.ndjson</code>（每张表一行一条 JSON）
-          + <code>posts/</code>（文章正文）+ <code>uploads/</code>（图片）。
-        </p>
-
-        <label class="check">
-          <input type="checkbox" v-model="wantDB" />
-          <span class="check-body">
-            <span class="check-name">数据库</span>
-            <span class="check-desc">{{ info.totalRows }} 行 / {{ tableRows.length }} 张表（用户、文章、评论、私信、设置等）</span>
-          </span>
-        </label>
-        <label class="check">
-          <input type="checkbox" v-model="wantPosts" :disabled="!info.posts" />
-          <span class="check-body">
-            <span class="check-name">文章正文</span>
-            <span class="check-desc">{{ info.posts }} 个文件 / {{ human(info.postsBytes) }}（不勾选的话文章会只剩标题和摘要）</span>
-          </span>
-        </label>
-        <label class="check">
-          <input type="checkbox" v-model="wantUploads" :disabled="!info.uploads" />
-          <span class="check-body">
-            <span class="check-name">上传文件</span>
-            <span class="check-desc">{{ info.uploads }} 个文件 / {{ human(info.uploadsBytes) }}（封面图、头像等）</span>
-          </span>
-        </label>
-
-        <div class="actions">
-          <span class="hint">
-            预计大小约 <strong>{{ human(exportSize) }}</strong>（不含数据库部分，它通常只有几十 KB）
-          </span>
-          <button class="btn-sm" :disabled="!canExport" @click="doExport">
-            {{ exporting ? '正在打包…' : '⬇️ 下载备份' }}
-          </button>
-        </div>
-      </section>
-
-      <!-- ---------- 恢复 ---------- -->
-      <section class="card danger-card">
-        <h2>📥 从备份恢复</h2>
-        <div class="warn">
-          <strong>这是破坏性操作。</strong>
-          恢复会<strong>清空当前的数据库与文件</strong>，然后整体替换成备份里的内容，且无法撤销。
-          确认无误前，建议先在上面导出一份当前数据。
+      <!-- ================= ② 导出与恢复（左右平铺） ================= -->
+      <section class="adm-section">
+        <div class="adm-section-head">
+          <h2><span class="title-bar"></span>导出与恢复</h2>
+          <span class="en">Export &amp; Restore</span>
+          <span class="sub">按需勾选导出，或上传 .zip 归档整体替换</span>
         </div>
 
-        <div class="row">
-          <input ref="fileInput" type="file" accept=".zip,application/zip" class="hidden-file" @change="onFile" />
-          <button class="btn-sm ghost" @click="pickFile">选择备份文件…</button>
-          <span v-if="picked" class="picked">
-            {{ picked.name }} <em>{{ human(picked.size) }}</em>
-          </span>
-          <span v-else class="hint">还没有选择文件</span>
-        </div>
+        <div class="adm-grid cols-2">
+          <!-- 左：导出备份 -->
+          <div class="adm-card">
+            <div class="adm-card-head">
+              <span class="adm-ico" aria-hidden="true">📤</span>
+              <div class="adm-card-title">
+                <h3>导出备份</h3>
+                <p>生成包含 <code>manifest.json</code>、<code>db/*.ndjson</code>、<code>posts/</code> 与 <code>uploads/</code> 的 zip 归档。</p>
+              </div>
+            </div>
 
-        <div class="row">
-          <label class="confirm-label">
-            输入 <code>{{ CONFIRM_WORD }}</code> 以确认：
-          </label>
-          <input
-            class="confirm-input"
-            type="text"
-            autocomplete="off"
-            :placeholder="CONFIRM_WORD"
-            v-model="confirmText"
-          />
-        </div>
+            <div class="adm-card-body">
+              <div class="adm-choices">
+                <label class="adm-choice" :class="{ on: wantDB }">
+                  <input type="checkbox" v-model="wantDB" />
+                  <span class="adm-choice-body">
+                    <b>数据库（{{ info.totalRows }} 行 / {{ tableRows.length }} 张表）</b>
+                    <small>用户、文章元数据、说说、评论、私信与站点设置</small>
+                  </span>
+                </label>
 
-        <div class="actions">
-          <span class="hint">
-            {{ canRestore ? '确认无误，可以执行恢复' : `选择文件并输入 ${CONFIRM_WORD} 后按钮才会可用` }}
-          </span>
-          <button class="btn-sm danger" :disabled="!canRestore" @click="doRestore">
-            {{ restoring ? '正在恢复…' : '♻️ 恢复并覆盖' }}
-          </button>
-        </div>
+                <label class="adm-choice" :class="{ on: wantPosts, disabled: !info.posts }">
+                  <input type="checkbox" v-model="wantPosts" :disabled="!info.posts" />
+                  <span class="adm-choice-body">
+                    <b>文章正文（{{ info.posts }} 个文件 · {{ human(info.postsBytes) }}）</b>
+                    <small>不勾选则恢复后文章只保留标题和摘要</small>
+                  </span>
+                </label>
 
-        <!-- 恢复结果 -->
-        <div v-if="report" class="report">
-          <h3>✅ 恢复完成</h3>
-          <p class="desc">备份时间：{{ report.manifest.createdAt }}</p>
-          <div class="tables">
-            <span v-for="(n, name) in report.tables" :key="name" class="tbl">{{ name }}<em>{{ n }}</em></span>
+                <label class="adm-choice" :class="{ on: wantUploads, disabled: !info.uploads }">
+                  <input type="checkbox" v-model="wantUploads" :disabled="!info.uploads" />
+                  <span class="adm-choice-body">
+                    <b>上传文件（{{ info.uploads }} 个文件 · {{ human(info.uploadsBytes) }}）</b>
+                    <small>文章封面、说说配图、背景图与用户头像</small>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="adm-card-foot">
+              <span class="adm-hint">
+                预计体积约 <strong>{{ human(exportSize) }}</strong>（不含数据库文本）
+              </span>
+              <div class="btns">
+                <button class="btn-sm" :disabled="!canExport" @click="doExport">
+                  {{ exporting ? '正在打包…' : '⬇️ 下载备份' }}
+                </button>
+              </div>
+            </div>
           </div>
-          <p class="desc">
-            文件：文章正文 {{ report.posts }} 个 / 上传 {{ report.uploads }} 个
-          </p>
-          <p v-if="report.missing && report.missing.length" class="warn-line">
-            ⚠️ 备份与本机对不上的表：{{ report.missing.join('、') }}
-          </p>
+
+          <!-- 右：从备份恢复 -->
+          <div class="adm-card danger">
+            <div class="adm-card-head">
+              <span class="adm-ico" aria-hidden="true">📥</span>
+              <div class="adm-card-title">
+                <h3>从备份恢复</h3>
+                <p>上传备份归档并整体覆盖本机数据；执行前建议先在左侧导出一份当前快照。</p>
+              </div>
+            </div>
+
+            <div class="adm-card-body restore-body">
+              <div class="warn">
+                <strong>破坏性操作：</strong>恢复会<strong>清空当前数据库与文件</strong>并替换为备份内容，无法撤销。
+              </div>
+
+              <div class="file-drop" :class="{ picked: !!picked }" @click="pickFile">
+                <input ref="fileInput" type="file" accept=".zip,application/zip" class="hidden-file" @change="onFile" />
+                <div class="file-drop-main">
+                  <span class="file-ico" aria-hidden="true">📦</span>
+                  <div class="file-meta">
+                    <b v-if="picked">{{ picked.name }}</b>
+                    <b v-else>点击选择 .zip 备份文件</b>
+                    <small v-if="picked">文件大小 {{ human(picked.size) }} · 点击可重新选择</small>
+                    <small v-else>仅支持本站导出的 .zip 归档</small>
+                  </div>
+                </div>
+                <button class="btn-sm ghost" type="button" @click.stop="pickFile">
+                  {{ picked ? '更换' : '浏览…' }}
+                </button>
+              </div>
+
+              <label class="m-field confirm-field">
+                <span>输入确认词 <code>{{ CONFIRM_WORD }}</code> 解锁恢复按钮</span>
+                <input
+                  v-model="confirmText"
+                  class="adm-input mono"
+                  type="text"
+                  autocomplete="off"
+                  :placeholder="`请输入 ${CONFIRM_WORD}`"
+                />
+              </label>
+
+              <!-- 恢复完成报告 -->
+              <div v-if="report" class="report">
+                <h4>✅ 恢复完成（备份时间：{{ report.manifest.createdAt }}）</h4>
+                <p>已写入文章正文 {{ report.posts }} 个 · 上传文件 {{ report.uploads }} 个</p>
+                <div class="tables">
+                  <span v-for="(n, name) in report.tables" :key="name" class="tbl">{{ name }}<em>{{ n }}</em></span>
+                </div>
+                <p v-if="report.missing && report.missing.length" class="warn-line">
+                  ⚠️ 备份与本机对不上的表：{{ report.missing.join('、') }}
+                </p>
+              </div>
+            </div>
+
+            <div class="adm-card-foot">
+              <span class="adm-hint">
+                {{ canRestore ? '确认无误，可执行恢复' : `需选定文件并输入 ${CONFIRM_WORD}` }}
+              </span>
+              <div class="btns">
+                <button class="btn-sm danger-solid" :disabled="!canRestore" @click="doRestore">
+                  {{ restoring ? '正在恢复…' : '♻️ 恢复并覆盖' }}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      <!-- ---------- 命令行 ---------- -->
-      <section class="card">
-        <h2>💻 命令行（迁移到新机器时更顺手）</h2>
-        <p class="desc">
-          新服务器上往往还没法登后台，这时可以直接用二进制的命令。
-          命令行版本是<strong>直接流式写盘</strong>的，不受浏览器内存限制，几百 MB 的备份也稳。
-        </p>
-        <pre class="code"># 在当前机器上导出（不启动服务）
+      <!-- ================= ③ 命令行迁移 ================= -->
+      <section class="adm-section">
+        <div class="adm-section-head">
+          <h2><span class="title-bar"></span>命令行迁移</h2>
+          <span class="en">CLI Guide</span>
+          <span class="sub">适合几百 MB 以上大体积站点或尚未启动后台的新服务器</span>
+        </div>
+
+        <div class="adm-card">
+          <div class="cli-grid">
+            <div class="cli-col">
+              <span class="adm-label">常用命令（流式写盘，不占浏览器内存）</span>
+              <pre class="code"># 1. 完整导出（无需启动 Web 服务）
 blog-server backup /path/backup-20260926.zip
 
-# 只备份数据库和正文，不含上传文件
+# 2. 仅备份数据库与文章正文
 blog-server backup out.zip db,posts
 
-# 在新机器上恢复（会整体替换，REPLACE 是必须的确认词）
+# 3. 在新机器上整体恢复（REPLACE 为必填确认词）
 blog-server restore /path/backup-20260926.zip REPLACE</pre>
-        <p class="desc">
-          新机器的准备顺序：装好二进制 → 配好 <code>DB_*</code> 环境变量 → 先跑一次让它自动建表
-          → 执行 <code>restore</code> → 正常启动服务。
-        </p>
+            </div>
+
+            <div class="cli-col">
+              <span class="adm-label">新服务器迁移顺序</span>
+              <ol class="cli-steps">
+                <li><b>准备环境</b><span>上传二进制并配置好 <code>DB_*</code> 数据库环境变量。</span></li>
+                <li><b>初始化表结构</b><span>首次运行一次服务让程序自动建表，随后停止服务。</span></li>
+                <li><b>执行恢复</b><span>运行 <code>blog-server restore 备份包.zip REPLACE</code> 导入全部数据与文件。</span></li>
+                <li><b>启动站点</b><span>正常启动服务，登录后台检查页面与图片显示。</span></li>
+              </ol>
+            </div>
+          </div>
+        </div>
       </section>
     </template>
   </div>
 </template>
 
 <style scoped>
-.backup-page { max-width: 760px; }
-.page-head { margin-bottom: 24px; }
-.page-head h1 { font-size: 1.5rem; margin-bottom: 8px; }
-.page-desc { color: var(--text-dim); font-size: 13.5px; line-height: 1.8; }
-
-.state { color: var(--text-dim); padding: 40px 0; }
-
-.card {
-  background: var(--glass-solid-bg);
-  backdrop-filter: var(--glass-solid-blur);
-  -webkit-backdrop-filter: var(--glass-solid-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 24px;
-  margin-bottom: 20px;
+/* ---------- 数据概览三列指标 ---------- */
+.snap-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
 }
-.card h2 { font-size: 1.1rem; margin-bottom: 10px; }
-.card h3 { font-size: 0.98rem; margin-bottom: 8px; }
-.desc { color: var(--text-dim); font-size: 13px; line-height: 1.8; margin-bottom: 14px; }
-.desc code, .code { font-family: var(--font-mono); font-size: 12px; }
-.desc code { background: color-mix(in srgb, var(--text) 8%, transparent); padding: 1px 5px; border-radius: 4px; }
-
-/* 恢复卡片整体偏红，视觉上先提醒一次 */
-.danger-card { border-color: color-mix(in srgb, #e5484d 45%, transparent); }
-.warn {
-  background: color-mix(in srgb, #e5484d 10%, transparent);
-  border: 1px solid color-mix(in srgb, #e5484d 30%, transparent);
-  border-radius: 10px;
-  padding: 12px 14px;
-  font-size: 13px;
-  line-height: 1.8;
-  color: var(--text);
-  margin-bottom: 16px;
-}
-.warn-line { color: #e5484d; font-size: 12.5px; margin-top: 8px; }
-
-/* ---------- 当前数据 ---------- */
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
-.stat {
+.snap-stat {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--text) 5%, transparent);
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
 }
-.stat-n { font-size: 1.35rem; font-weight: 700; color: var(--accent); font-family: var(--font-mono); }
-.stat-l { font-size: 12px; color: var(--text-dim); }
+.snap-ico {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--glass-border));
+  font-size: 18px;
+}
+.snap-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.snap-meta b {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  line-height: 1.15;
+  color: var(--accent-ink);
+  font-variant-numeric: tabular-nums;
+}
+.snap-meta span { font-size: 12px; color: var(--text-dim); }
 
 .tables { display: flex; flex-wrap: wrap; gap: 6px; }
 .tbl {
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text-dim);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  border-radius: 6px;
-  padding: 4px 8px;
-}
-.tbl em { font-style: normal; margin-left: 6px; color: var(--accent); }
-
-/* ---------- 勾选项 ---------- */
-.check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  margin-bottom: 10px;
-  cursor: pointer;
-  transition: border-color 0.2s ease;
+  border-radius: 7px;
+  padding: 3px 9px;
 }
-.check:hover { border-color: var(--accent); }
-.check input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--accent); flex-shrink: 0; cursor: pointer; }
-.check-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.check-name { font-size: 14px; font-weight: 600; }
-.check-desc { font-size: 12px; color: var(--text-dim); line-height: 1.6; }
+.tbl em { font-style: normal; font-weight: 700; margin-left: 6px; color: var(--accent-ink); }
 
-/* ---------- 行 / 按钮 ---------- */
-.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.adm-choice.disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ---------- 恢复卡片内部 ---------- */
+.restore-body { display: flex; flex-direction: column; gap: 12px; }
+.warn {
+  background: color-mix(in srgb, #e5484d 9%, transparent);
+  border: 1px solid color-mix(in srgb, #e5484d 28%, transparent);
+  border-radius: 11px;
+  padding: 10px 13px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text);
+}
+.warn-line { color: #e5484d; font-size: 12px; margin-top: 6px; }
+
 .hidden-file { display: none; }
-.picked { font-size: 13px; font-family: var(--font-mono); }
-.picked em { font-style: normal; color: var(--text-dim); margin-left: 6px; }
-.hint { font-size: 12.5px; color: var(--text-dim); }
-
-.confirm-label { font-size: 13px; color: var(--text); white-space: nowrap; }
-.confirm-label code {
-  font-family: var(--font-mono);
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  padding: 1px 5px;
-  border-radius: 4px;
-}
-.confirm-input { flex: 1; min-width: 140px; max-width: 220px; font-family: var(--font-mono); }
-
-.actions {
+.file-drop {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--border);
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
 }
-.actions .btn-sm { flex-shrink: 0; }
-.actions .btn-sm.danger { background: #e5484d; color: #fff; }
-.actions .btn-sm.danger:disabled { opacity: 0.5; cursor: not-allowed; }
+.file-drop:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.file-drop.picked {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.file-drop-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.file-ico { font-size: 20px; flex-shrink: 0; }
+.file-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.file-meta b {
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-meta small { font-size: 11.5px; color: var(--text-dim); }
 
-/* ---------- 结果 ---------- */
+.confirm-field { margin-bottom: 0; }
+.mono { font-family: var(--font-mono); }
+
+.btn-sm.danger-solid { background: #e5484d; color: #fff; }
+.btn-sm.danger-solid:hover:not(:disabled) { filter: brightness(1.08); }
+.btn-sm.danger-solid:disabled { opacity: 0.45; cursor: not-allowed; }
+
 .report {
-  margin-top: 18px;
-  padding: 16px;
-  border-radius: 10px;
+  padding: 13px 15px;
+  border-radius: 11px;
   background: color-mix(in srgb, #22c55e 10%, transparent);
   border: 1px solid color-mix(in srgb, #22c55e 30%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
+.report h4 { font-size: 13.5px; margin: 0; }
+.report p { font-size: 12.5px; color: var(--text-dim); margin: 0; }
 
-/* ---------- 代码块 ---------- */
+/* ---------- 命令行双栏 ---------- */
+.cli-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 22px;
+  align-items: start;
+}
+.cli-col { min-width: 0; }
 .code {
   background: var(--bg-alt);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px;
+  border-radius: 11px;
+  padding: 13px 15px;
+  font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 1.9;
+  line-height: 1.85;
   overflow-x: auto;
   white-space: pre;
-  margin-bottom: 14px;
   color: var(--text);
+  margin: 0;
 }
+.cli-steps {
+  list-style: none;
+  counter-reset: step;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cli-steps li {
+  counter-increment: step;
+  position: relative;
+  padding: 9px 12px 9px 38px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cli-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 11px;
+  top: 10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.cli-steps b { font-size: 13px; color: var(--text); }
+.cli-steps span { font-size: 12px; color: var(--text-dim); line-height: 1.6; }
 
-@media (max-width: 620px) {
-  .stats { grid-template-columns: 1fr; }
-  .actions { flex-direction: column; align-items: stretch; }
-  .actions .btn-sm { width: 100%; }
+@media (max-width: 860px) {
+  .snap-stats { grid-template-columns: minmax(0, 1fr); }
+  .cli-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

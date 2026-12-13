@@ -27,6 +27,11 @@ const { notice } = useSite()
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 20px 18px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.notice:hover {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
 }
 
 .notice-title {

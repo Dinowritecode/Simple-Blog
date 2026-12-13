@@ -101,7 +101,7 @@ function openProfile(u) {
         v-for="u in results"
         :key="u.id"
         :user="u"
-        :secondary="u.relation === 'self' ? '这是你自己' : `Momo Talk ID：${u.userId}`"
+        :secondary="u.relation === 'self' ? '这是你自己' : `ID：${u.userId}`"
         :show-level="false"
         @select="openProfile"
       >
@@ -118,16 +118,17 @@ function openProfile(u) {
 </template>
 
 <style scoped>
-.search-box { padding: 10px 12px; border-bottom: 1px solid #eef1f5; }
+.search-box { padding: 10px 10px; border-bottom: 1px solid #eef1f5; }
 .search-input {
   display: flex;
   align-items: center;
   gap: 6px;
   background: #f2f5f9;
   border-radius: 9px;
-  padding: 6px 8px 6px 10px;
+  padding: 5px 6px 5px 10px;
   color: #9aa5b4;
 }
+.search-input svg { flex-shrink: 0; }
 .search-input input {
   flex: 1;
   min-width: 0;
@@ -140,19 +141,28 @@ function openProfile(u) {
 }
 .search-input input::placeholder { color: #a9b2c0; }
 .search-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
   border: none;
   background: #ff5a8a;
   color: #fff;
   font-size: 12px;
   font-weight: 600;
   border-radius: 7px;
-  padding: 4px 12px;
+  padding: 5px 11px;
   cursor: pointer;
   font-family: inherit;
 }
 .search-btn:disabled { opacity: 0.6; cursor: default; }
 
-.search-results { margin-top: 8px; max-height: 210px; overflow-y: auto; }
+.search-results {
+  margin-top: 8px;
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .search-empty { text-align: center; color: #9aa5b4; font-size: 12.5px; padding: 16px 8px; }
 
 .act-btn {

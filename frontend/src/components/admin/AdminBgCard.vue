@@ -17,6 +17,7 @@ import ImageUrlField from './ImageUrlField.vue'
 
 const props = defineProps({
   title: { type: String, required: true },
+  icon: { type: String, default: '🖼️' },
   desc: { type: String, default: '' },
   current: { type: String, default: '' }, // 已保存的地址
   saveFn: { type: Function, required: true }, // (url) => Promise<{...}>
@@ -68,105 +69,37 @@ function clear() {
 </script>
 
 <template>
-  <div class="settings-card">
-    <h2>{{ title }}</h2>
-    <p class="settings-desc" v-html="desc"></p>
-
-    <!-- 只显示地址：点 👁 才在小窗里看效果，不再占掉半屏 -->
-    <ImageUrlField
-      v-model="input"
-      :aspect="bgAspect"
-      :out-width="1920"
-      :crop-title="`裁剪${title}`"
-      :crop-note="`裁剪框比例 ${bgAspect.toFixed(2)} : 1 取自你当前窗口的宽高比。`"
-      placeholder="/uploads/xxx.jpg 或 https://…"
-    />
-
-    <!-- 输入 / 上传 -->
-    <div class="bg-form">
-      <div class="bg-buttons">
-        <button class="btn-sm ghost" :disabled="!input" @click="clear">清除</button>
-        <button class="btn-sm" :disabled="saving || input === current" @click="save">
-          {{ saving ? '保存中…' : '💾 应用背景' }}
-        </button>
+  <div class="adm-card">
+    <div class="adm-card-head">
+      <span class="adm-ico" aria-hidden="true">{{ icon }}</span>
+      <div class="adm-card-title">
+        <h3>{{ title }}</h3>
+        <p v-html="desc"></p>
       </div>
-      <p class="settings-hint">
-        {{ current ? `当前已应用：${current}` : '当前未设置背景图' }}
-      </p>
     </div>
 
-</div>
+    <div class="adm-card-body">
+      <!-- 只显示地址：点 👁 才在小窗里看效果，不占版面 -->
+      <ImageUrlField
+        v-model="input"
+        :aspect="bgAspect"
+        :out-width="1920"
+        :crop-title="`裁剪${title}`"
+        :crop-note="`裁剪框比例 ${bgAspect.toFixed(2)} : 1 取自你当前窗口的宽高比。`"
+        placeholder="/uploads/xxx.jpg 或 https://…"
+      />
+    </div>
+
+    <div class="adm-card-foot">
+      <span class="adm-hint">
+        <i class="adm-dot" :class="{ on: !!current }"></i>{{ current ? '已应用' : emptyText }}
+      </span>
+      <div class="btns">
+        <button class="btn-sm ghost" :disabled="!input" @click="clear">清除</button>
+        <button class="btn-sm" :disabled="saving || input === current" @click="save">
+          {{ saving ? '保存中…' : '应用背景' }}
+        </button>
+      </div>
+    </div>
+  </div>
 </template>
-
-<style scoped>
-/* ---------- 卡片外壳 ----------
-   .settings-card / .settings-desc / .settings-hint 在 AdminSettingsView 里是
-   scoped 样式，子组件拿不到，所以这里照抄一份（数值与那边保持一致）。
-   .m-field 与 .btn-sm 是全局的，不用重复定义。 */
-.settings-card {
-  max-width: 680px;
-  background: var(--glass-solid-bg);
-  backdrop-filter: var(--glass-solid-blur);
-  -webkit-backdrop-filter: var(--glass-solid-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 28px;
-}
-.settings-card h2 { font-size: 1.15rem; margin-bottom: 8px; }
-.settings-desc { color: var(--text-dim); font-size: 14px; line-height: 1.8; margin-bottom: 20px; }
-.settings-hint {
-  margin-top: 14px;
-  font-size: 12.5px;
-  color: var(--text-dim);
-  font-family: var(--font-mono);
-  word-break: break-all;
-}
-
-/* ---------- 预览区 ---------- */
-.bg-preview {
-  position: relative;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  /* 16:6 左右的比例，接近首屏裁切后的观感 */
-  aspect-ratio: 16 / 6;
-  background: var(--bg-alt);
-  margin-bottom: 16px;
-}
-.bg-preview-img {
-  position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-}
-.bg-preview-empty {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--text-dim);
-  font-size: 13px;
-}
-.bg-empty-icon { font-size: 26px; opacity: 0.6; }
-.bg-preview-tag {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(4px);
-}
-
-/* ---------- 表单 ---------- */
-.bg-form { display: flex; flex-direction: column; gap: 12px; }
-.bg-url-field { margin-bottom: 0; }
-.bg-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-</style>

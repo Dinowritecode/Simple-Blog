@@ -129,14 +129,17 @@ function primaryLabel() {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  /* 内容整体下移并居中：上下留出较大的空白，视觉重心落在面板中部偏下，
-     和参考图里「头像居中、下方信息成组」的观感一致 */
-  padding: 48px 26px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 26px;
   background: #fff;
 }
 /* 头像 + 昵称 + 标签 + 按钮整组水平居中，并限制最大宽度，
    避免在宽面板里文字拉得太散 */
 .p-head {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -182,43 +185,61 @@ function primaryLabel() {
 }
 
 .p-name {
-  margin-top: 10px;
+  margin-top: 12px;
   font-size: 16px;
   font-weight: 800;
   color: #2b3445;
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 6px;
+}
+.p-name .badge-admin {
+  margin-left: 0;
+  vertical-align: 0;
 }
 /* 在线状态小标签 */
 .p-status {
+  display: inline-flex;
+  align-items: center;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1;
   color: #8c96a6;
   background: #f2f5f9;
   border-radius: 999px;
-  padding: 1px 8px;
+  padding: 3px 8px;
 }
 .p-status.on { color: #1f9c52; background: #e8f8ee; }
-.p-sign { margin-top: 3px; font-size: 12.5px; color: #8c96a6; }
-.p-tags { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+.p-sign { margin-top: 6px; font-size: 12.5px; color: #8c96a6; line-height: 1.6; }
+.p-tags { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 12px; }
 .p-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
   font-size: 11.5px;
+  line-height: 1;
   color: #7d8798;
   background: #f2f5f9;
   border-radius: 999px;
-  padding: 2px 10px;
+  padding: 0 10px;
   font-family: var(--font-mono);
 }
-.p-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
+.p-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; justify-content: center; }
 .p-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 108px;
   border: 1px solid #e2e7ef;
   background: #fff;
   color: #4b5563;
   border-radius: 9px;
-  padding: 7px 20px;
+  padding: 8px 18px;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
   font-family: inherit;
   transition: all 0.18s ease;

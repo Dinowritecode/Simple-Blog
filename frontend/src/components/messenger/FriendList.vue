@@ -61,6 +61,7 @@ const meId = Number(JSON.parse(localStorage.getItem('user') || '{}').id || 0)
           :user="{ nickname: r.nickname, avatar: r.avatar, level: r.level, role: r.role, userId: r.userId }"
           secondary="请求添加你为好友"
           :clickable="false"
+          :show-level="false"
         >
           <template #right>
             <span class="req-actions">
@@ -73,9 +74,10 @@ const meId = Number(JSON.parse(localStorage.getItem('user') || '{}').id || 0)
     </div>
 
     <!-- 成员（好友列表） -->
-    <template v-if="listMode === 'friends'">
+    <div v-if="listMode === 'friends'" class="list-section">
       <div class="group-title">
-        成员({{ friends.length }})
+        <span>成员</span>
+        <span class="group-num">{{ friends.length }}</span>
       </div>
       <div v-if="!friends.length" class="list-empty">
         还没有好友。<br />用上面的搜索框输入对方的 9 位 Momo Talk ID 加好友吧～
@@ -89,12 +91,13 @@ const meId = Number(JSON.parse(localStorage.getItem('user') || '{}').id || 0)
         :online="onlineFlag(f)"
         @select="showProfile(f.userId)"
       />
-    </template>
+    </div>
 
     <!-- 未读信息（会话列表） -->
-    <template v-else>
+    <div v-else class="list-section">
       <div class="group-title">
-        未读信息({{ chatUnreadTotal }})
+        <span>未读信息</span>
+        <span class="group-num">{{ chatUnreadTotal }}</span>
       </div>
       <div v-if="!conversations.length" class="list-empty">
         还没有私信记录。<br />点开一位成员，按「私信」开始聊天～
@@ -112,7 +115,7 @@ const meId = Number(JSON.parse(localStorage.getItem('user') || '{}').id || 0)
         :show-level="false"
         @select="openConversation(c)"
       />
-    </template>
+    </div>
   </div>
 </template>
 
@@ -128,7 +131,13 @@ const meId = Number(JSON.parse(localStorage.getItem('user') || '{}').id || 0)
   padding-bottom: 10px;
 }
 
-.group { padding: 0 4px 4px; }
+.group,
+.list-section {
+  padding: 0 6px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 /* 分组标题不吸顶：列表很短，吸顶反而会盖住上面的搜索结果 */
 .group-title {
   display: flex;
@@ -137,7 +146,13 @@ const meId = Number(JSON.parse(localStorage.getItem('user') || '{}').id || 0)
   font-size: 12.5px;
   color: #7d8798;
   font-weight: 600;
-  padding: 12px 14px 6px;
+  padding: 12px 10px 6px;
+}
+.group-num {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #9aa5b4;
 }
 .group-count {
   font-family: var(--font-mono);
@@ -156,15 +171,16 @@ const meId = Number(JSON.parse(localStorage.getItem('user') || '{}').id || 0)
   box-shadow: 0 0 0 3px rgba(255, 90, 138, 0.16);
 }
 
-.req-row { padding: 0 6px; }
-.req-actions { display: inline-flex; gap: 5px; }
+.req-row { padding: 0; }
+.req-actions { display: inline-flex; gap: 4px; flex-shrink: 0; }
 .mini {
   border: 1px solid #e2e7ef;
   background: #fff;
   color: #6b7280;
   font-size: 11.5px;
   border-radius: 7px;
-  padding: 3px 9px;
+  padding: 3px 8px;
+  white-space: nowrap;
   cursor: pointer;
   font-family: inherit;
 }

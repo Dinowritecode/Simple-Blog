@@ -244,7 +244,13 @@ html[data-theme="dark"] .wave-l2 { fill: rgba(255, 255, 255, 0.09); opacity: 1; 
 /* ③ 不透明面板：白色区域不再透出背景图，交界处的三层浪才有「实心山丘」的体积感。
    首屏那段上边距由这里统一给，高度与左右两栏卡片一致 → 博客标题和名片顶端对齐。 */
 .lower {
-  background: var(--glass-panel-bg);
+  background-color: var(--glass-panel-bg);
+  /* 极淡的纸感点阵纹理（仅在纯白/纯黑底上增加细腻的二次元手账层次，不抢主体） */
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--text) 7%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 26px 26px;
   backdrop-filter: var(--glass-panel-blur);
   -webkit-backdrop-filter: var(--glass-panel-blur);
   padding-top: var(--panel-top);

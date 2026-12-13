@@ -75,15 +75,22 @@ const tagList = computed(() =>
   transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
 }
 .post-card:hover {
-  transform: translateY(-5px);
-  border-color: var(--accent);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
   text-decoration: none;
 }
 
-/* 封面：铺满卡片宽度 */
+/* 封面：铺满卡片宽度，悬停时轻微缩放 */
 .post-cover { height: 150px; background: var(--bg-alt); overflow: hidden; }
-.post-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.post-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.post-card:hover .post-cover img { transform: scale(1.045); }
 
 .post-body {
   padding: 16px 18px 18px;
@@ -93,7 +100,7 @@ const tagList = computed(() =>
   flex: 1;
 }
 
-.post-title { font-size: 1.05rem; line-height: 1.45; font-weight: 700; }
+.post-title { font-size: 1.05rem; line-height: 1.45; font-weight: 700; transition: color 0.2s ease; }
 .post-card:hover .post-title { color: var(--accent-ink); }
 
 /* 日期 + 分类 */
@@ -156,9 +163,15 @@ const tagList = computed(() =>
   line-height: 1;
   /* 淡底上的主题色文字用 --accent-ink（比品牌色深一档），11.5px 也看得清 */
   color: var(--accent-ink);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
   border-radius: 6px;
-  padding: 5px 9px;
+  padding: 4px 8px;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.post-card:hover .post-tag {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 /* 浏览量 / 点赞量 / 评论数（不加分隔线） */

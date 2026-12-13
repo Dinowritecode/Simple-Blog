@@ -46,15 +46,8 @@ function letter(name) {
     <span class="m-row-body">
       <span class="m-row-top">
         <span class="m-name">
-          {{ user.nickname || user.userId || '用户' }}
+          <span class="m-name-text">{{ user.nickname || user.userId || '用户' }}</span>
           <i v-if="user.role === 'admin'" class="badge-admin">站长</i>
-        </span>
-        <!-- 行尾：未读气泡 + 等级爱心（爱心固定在行末，气泡往左排） -->
-        <span class="m-right">
-          <slot name="right">
-            <span v-if="unread > 0" class="m-unread">{{ unread > 99 ? '99+' : unread }}</span>
-          </slot>
-          <LevelHeart v-if="showLevel" :level="user.level || 1" :size="34" />
         </span>
       </span>
       <span class="m-row-bottom">
@@ -63,6 +56,14 @@ function letter(name) {
           <template v-else><em v-if="prefix">{{ prefix }}</em>{{ secondary || '还没有聊过，打个招呼吧～' }}</template>
         </span>
       </span>
+    </span>
+
+    <!-- 行尾：作为 flex 子项参与布局，自动让出宽度，绝不与左侧昵称或 ID 重叠 -->
+    <span v-if="$slots.right || unread > 0 || showLevel" class="m-right">
+      <slot name="right">
+        <span v-if="unread > 0" class="m-unread">{{ unread > 99 ? '99+' : unread }}</span>
+      </slot>
+      <LevelHeart v-if="showLevel" :level="user.level || 1" :size="34" />
     </span>
   </button>
 </template>
@@ -120,37 +121,36 @@ function letter(name) {
 }
 .m-online.on { background: #35c46a; }
 
-.m-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.m-row-top { display: flex; align-items: center; gap: 6px; }
+.m-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.m-row-top { display: flex; align-items: center; min-width: 0; }
 .m-name {
-  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
   min-width: 0;
   font-size: 13.5px;
   font-weight: 700;
+  line-height: 1.35;
   color: #2b3445;
+}
+.m-name-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* 行尾等级爱心是绝对定位的，这里给它留出位置，避免长昵称压到爱心上：
-     爱心 34px + 与文字的间距 6px */
-  padding-right: 40px;
+  min-width: 0;
 }
-/* 行尾容器：等级爱心始终贴在最右，未读气泡排在它左边。
-   爱心固定在行末并且相对整行垂直居中：
-   .m-row-top 只是昵称那一小行，爱心若跟着它居中会明显偏上；
-   这里用绝对定位把它挂到 .m-row（position: relative）上，
-   再 top:50% + translateY(-50%)，无论一行还是两行列表都在 y 轴正中。
-   再用 margin-top 做 1px 视觉微调（爱心的墨迹中心比外框中心略低）。 */
+.m-name .badge-admin {
+  flex-shrink: 0;
+  margin-left: 0;
+  vertical-align: 0;
+}
+/* 行尾容器：作为 .m-row 的 flex 子项垂直居中，自动占位不与左侧文字/ID 重叠 */
 .m-right {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  position: absolute;
-  right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  margin-top: 1px;
 }
 .m-unread {
   min-width: 18px;
@@ -164,14 +164,16 @@ function letter(name) {
   text-align: center;
   font-family: var(--font-mono);
 }
-.m-row-bottom { display: flex; align-items: center; }
+.m-row-bottom { display: flex; align-items: center; min-width: 0; }
 .m-msg {
+  flex: 1;
+  min-width: 0;
   font-size: 12px;
   color: #8c96a6;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 .m-msg em { font-style: normal; color: #b3bbc7; }
 /* 「正在输入…」用桃信粉强调 */

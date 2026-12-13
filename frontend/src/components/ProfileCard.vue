@@ -87,6 +87,8 @@ const age = computed(() => {
 
 <style scoped>
 .pc {
+  position: relative;
+  overflow: hidden;
   /* 与文章卡片同材质：半透明白底 + 不模糊 */
   background: var(--card-bg);
   backdrop-filter: var(--card-blur);
@@ -94,14 +96,33 @@ const age = computed(() => {
   border: 1px solid var(--glass-border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  padding: 20px 18px;
+  padding: 22px 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 16px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+/* 顶部极淡蔚蓝氛围光带：像二次元学生证/名片顶部的清透光晕 */
+.pc::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 58px;
+  background: radial-gradient(
+    ellipse 85% 100% at 50% 0%,
+    color-mix(in srgb, var(--accent) 16%, transparent),
+    transparent 75%
+  );
+  pointer-events: none;
+}
+.pc:hover {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
 }
 
 /* 头像 + 昵称 + 简介 + 社交账号：整块居中排布 */
 .pc-top {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -110,13 +131,14 @@ const age = computed(() => {
   padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
 }
-/* 静态圆形头像：不加 hover 动效、不做任何位移 */
+/* 静态圆形头像：不加 hover 动效、不做任何位移，保留清透蔚蓝双环 */
 .pc-avatar {
   width: 76px;
   height: 76px;
   border-radius: 50%;
   object-fit: cover;
-  border: 2px solid var(--border);
+  border: 2.5px solid var(--card);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 38%, transparent), 0 6px 16px rgba(15, 35, 66, 0.08);
   flex-shrink: 0;
 }
 .pc-name { font-size: 17px; font-weight: 700; letter-spacing: 0.3px; white-space: nowrap; }
@@ -140,6 +162,7 @@ const age = computed(() => {
 .pc-social a:hover {
   color: var(--on-accent);
   background: var(--accent-fill);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 32%, transparent);
   text-decoration: none;
   transform: translateY(-2px);
 }

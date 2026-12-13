@@ -412,9 +412,8 @@ onBeforeUnmount(() => {
   max-height: 92vh;
   overflow: auto;
   background: var(--card);
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--border);
   border-radius: 16px;
-  box-shadow: var(--shadow-lg, 0 24px 60px rgba(0, 0, 0, 0.28));
   padding: 18px 22px 20px;
 }
 .crop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
@@ -471,7 +470,6 @@ onBeforeUnmount(() => {
   height: 26px;
   border: 0 solid var(--accent);
   border-radius: 1px;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
   touch-action: none;
 }
 .crop-handle.nw {

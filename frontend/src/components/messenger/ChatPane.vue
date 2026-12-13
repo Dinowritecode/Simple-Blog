@@ -140,11 +140,11 @@ function refresh() {
       </span>
       <span class="chat-title">
         <span class="chat-name">
-          {{ active.nickname || '用户' }}
+          <span class="chat-name-text">{{ active.nickname || '用户' }}</span>
           <i v-if="active.role === 'admin'" class="badge-admin">站长</i>
         </span>
         <span class="chat-sub" :class="{ typing: peerTyping }">
-          {{ peerStatus ? peerStatus + ' · ' : '' }}Momo Talk ID：{{ active.userId }}
+          {{ peerStatus ? peerStatus + ' · ' : '' }}ID：{{ active.userId }}
         </span>
       </span>
       <button class="chat-act" title="刷新消息" @click="refresh">
@@ -213,12 +213,16 @@ function refresh() {
   flex-shrink: 0;
 }
 .back-btn {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
   border: none;
   background: none;
   color: #8c96a6;
   cursor: pointer;
   display: inline-flex;
-  padding: 4px;
+  align-items: center;
+  justify-content: center;
   border-radius: 6px;
 }
 .back-btn:hover { background: #f2f5f9; color: #2b3445; }
@@ -248,17 +252,51 @@ function refresh() {
   border: 2px solid #fff;
 }
 .chat-dot.on { background: #35c46a; }
-.chat-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.chat-name { font-size: 14px; font-weight: 700; color: #2b3445; }
-.chat-sub { font-size: 11.5px; color: #9aa5b4; font-family: var(--font-mono); }
+.chat-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chat-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #2b3445;
+}
+.chat-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.chat-name .badge-admin {
+  flex-shrink: 0;
+  margin-left: 0;
+  vertical-align: 0;
+}
+.chat-sub {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: #9aa5b4;
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* 「正在输入…」用主题粉强调一下 */
 .chat-sub.typing { color: #ff5a8a; }
 .chat-act {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
   border: none;
   background: none;
   color: #9aa5b4;
   cursor: pointer;
-  padding: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 6px;
 }
 .chat-act:hover { background: #f2f5f9; color: #2b3445; }
@@ -378,11 +416,15 @@ function refresh() {
 }
 .chat-input textarea:focus { border-color: #ff9ebb; background: #fff; }
 .send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
   border: none;
   background: #ff5a8a;
   color: #fff;
   border-radius: 12px;
-  padding: 9px 20px;
+  padding: 0 20px;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;

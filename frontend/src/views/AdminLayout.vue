@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import { useAuth } from '../composables/useAuth'
 import { useToast } from '../composables/useToast'
 import { refreshAdminSetup } from '../composables/useAdminSetup'
+// 后台通用排版（页头横幅 / 分区 / 卡片网格），页面管理 / 设置 / 备份迁移共用
+import '../admin.css'
 
 // 侧栏图标：用 CSS mask + currentColor 上色，
 // 所以图标会自动跟随「默认 / 悬停 / 选中」的文字颜色，不用准备两套图。
@@ -244,6 +246,9 @@ function doLogout() {
   flex: 1;
   min-width: 0;
   padding: 32px;
+  /* 极淡的点阵底纹：和前台首页下方面板同一种手账质感 */
+  background-image: radial-gradient(color-mix(in srgb, var(--text) 6%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
 @media (max-width: 760px) {

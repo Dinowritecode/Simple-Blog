@@ -54,7 +54,9 @@
   --accent-fill: var(--accent);
   --accent-ink: color-mix(in srgb, var(--accent) 58%, #06202e);
   --on-accent: #fff;
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.04);
+  --shadow: 0 2px 6px rgba(15, 35, 66, 0.04), 0 10px 28px rgba(15, 35, 66, 0.05);
+  --shadow-hover: 0 6px 18px color-mix(in srgb, var(--accent) 14%, rgba(15, 35, 66, 0.06)), 0 16px 36px rgba(15, 35, 66, 0.07);
+  --accent-glow: 0 6px 20px color-mix(in srgb, var(--accent) 30%, transparent);
   --radius: 14px;
   --nav-h: 60px;             /* 顶部导航栏高度：导航栏自身与首页 hero 上移量共用 */
   /* 阅读列宽度：博客列表 / 文章详情 / 搜索结果统一用它，
@@ -86,7 +88,7 @@
      现在面板改成不透明白，卡片是「50% 白 + 白色底」，不描边就几乎看不见边界，
      所以给一道很淡的线把结构找回来。 */
   --glass-border: color-mix(in srgb, var(--text) 9%, transparent);
-  --font-sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-sans: "GenJyuuGothic", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, ui-monospace, monospace;
 }
 
@@ -104,7 +106,9 @@ html[data-theme="dark"] {
   /* 夜间模式：面板底色统一强制成夜间黑 —— 不管后台把底色设成什么颜色。
      只覆盖 --panel-base，浓度仍沿用后台设置；--glass-panel-bg 会自动重算。 */
   --panel-base: #0e1116;
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.3);
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.36), 0 10px 28px rgba(0, 0, 0, 0.32);
+  --shadow-hover: 0 6px 18px color-mix(in srgb, var(--accent) 18%, rgba(0, 0, 0, 0.4)), 0 16px 36px rgba(0, 0, 0, 0.38);
+  --accent-glow: 0 6px 22px color-mix(in srgb, var(--accent) 36%, transparent);
 
   /* 代码块配色（GitHub Dark）：整组换掉，深色底上这组颜色都还拿得住对比度 */
   --code-surface: #161b22;
@@ -134,6 +138,17 @@ body {
 
 ::selection { background: var(--accent); color: #fff; }
 
+/* 极简二次元细滚动条（仅影响支持 WebKit 滚动条的浏览器） */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-dim) 28%, transparent);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 68%, transparent);
+}
+
 /* 键盘焦点统一用品牌色描边（原来浏览器给了个 2px 黑环，和整套配色不搭）。
    描边用深一档的 --accent-ink：焦点环要靠「看得见」起作用，2.6:1 的亮蓝在白底上偏弱。 */
 :focus-visible {
@@ -162,12 +177,24 @@ a:hover { text-decoration: underline; }
   transition: all 0.2s ease;
 }
 .btn:hover { text-decoration: none; transform: translateY(-2px); }
+.btn:active { transform: translateY(0) scale(0.98); }
 
-.btn-primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 4px 14px var(--accent-soft); }
-.btn-primary:hover { filter: brightness(1.12); box-shadow: 0 6px 20px var(--accent-soft); }
+.btn-primary {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.btn-primary:hover {
+  filter: brightness(1.08);
+  box-shadow: var(--accent-glow);
+}
 
 .btn-ghost { border: 1px solid var(--border); color: var(--text); background: transparent; }
-.btn-ghost:hover { border-color: var(--accent-fill); color: var(--accent-ink); }
+.btn-ghost:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
 
 /* ---------------- 共享区块 ---------------- */
 
@@ -246,9 +273,10 @@ a:hover { text-decoration: underline; }
   width: 4px;
   height: 0.95em;
   flex-shrink: 0;
-  border-radius: 0; /* 直角，不要圆角 */
-  background: var(--accent);
-  margin-right: 7px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 62%, #ffffff));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 32%, transparent);
+  margin-right: 8px;
 }
 
 /* 压在首页背景图上时，导航栏里的图标按钮（含用户菜单的铃铛）也转白。

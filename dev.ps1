@@ -115,8 +115,15 @@ function Start-Backend {
     $env:UPLOAD_DIR = Join-Path $Root 'uploads'
     $env:POST_CONTENT_DIR = Join-Path $Root 'data\posts'
     $env:TZ = 'Asia/Shanghai'
-    # 本地没装 Redis 就别设 REDIS_ADDR：不设只会「在线状态显示离线」，聊天照常
-    Remove-Item Env:REDIS_ADDR -ErrorAction SilentlyContinue
+    # 若本机 Redis (6379) 已启动则自动连接，启用在线状态 / 正在输入等实时功能
+    if (-not $env:REDIS_ADDR) {
+        if (Test-Port 6379) {
+            $env:REDIS_ADDR = '127.0.0.1:6379'
+            Ok '检测到 Redis (6379)，已启用实时状态层'
+        } else {
+            Remove-Item Env:REDIS_ADDR -ErrorAction SilentlyContinue
+        }
+    }
 
     Start-Process -FilePath $ServerExe `
         -WorkingDirectory (Join-Path $Root 'backend') `
@@ -169,6 +176,7 @@ function Cmd-Status {
     Say '端口状态：'
     @(
         @{ Port = 5432; Name = 'PostgreSQL' },
+        @{ Port = 6379; Name = 'Redis' },
         @{ Port = 8080; Name = '后端' },
         @{ Port = 5173; Name = 'Vite' }
     ) | ForEach-Object {

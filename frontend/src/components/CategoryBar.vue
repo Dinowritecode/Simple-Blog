@@ -144,9 +144,14 @@ watch(cats, () => nextTick(measure))
   background: color-mix(in srgb, var(--text) 8%, transparent);
   transition: all 0.2s ease;
 }
+.cat-all:hover {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
 .cat-all.on {
   color: var(--on-accent);
   background: var(--accent-fill);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 /* 分类小块 */
@@ -162,10 +167,14 @@ watch(cats, () => nextTick(measure))
   transition: all 0.2s ease;
   white-space: nowrap;
 }
-.cat-chip:hover { color: var(--accent-ink); }
+.cat-chip:hover {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
 .cat-chip.on {
   color: var(--on-accent);
   background: var(--accent-fill);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 30%, transparent);
   font-weight: 600;
 }
 

@@ -156,16 +156,13 @@ async function submit() {
   display: grid;
   place-items: center;
   padding: 32px 20px;
-  background:
-    radial-gradient(circle at 20% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 55%),
-    var(--bg);
+  background: var(--bg);
 }
 .setup-card {
   width: min(520px, 100%);
   background: var(--card);
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--border);
   border-radius: 18px;
-  box-shadow: var(--shadow);
   padding: 34px 34px 26px;
   text-align: center;
 }

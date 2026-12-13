@@ -178,9 +178,8 @@ function clear() {
   max-height: 86vh;
   overflow: auto;
   background: var(--card);
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--border);
   border-radius: 14px;
-  box-shadow: var(--shadow-lg, 0 24px 60px rgba(0, 0, 0, 0.28));
   padding: 14px 16px 16px;
 }
 .iuf-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }

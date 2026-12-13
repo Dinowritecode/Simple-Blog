@@ -394,6 +394,11 @@ function myAvatar() {
   box-shadow: var(--shadow);
   padding: 16px 18px 14px;
   margin-bottom: 22px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
 }
 .composer-head { display: flex; gap: 12px; align-items: flex-start; }
 .composer-input {
@@ -509,6 +514,11 @@ function myAvatar() {
   box-shadow: var(--shadow);
   padding: 16px 18px 12px;
   scroll-margin-top: 84px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.moment:hover {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
 }
 
 .m-head { display: flex; align-items: center; gap: 10px; }

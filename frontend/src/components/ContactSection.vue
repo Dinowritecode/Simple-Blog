@@ -18,7 +18,29 @@
 </template>
 
 <style scoped>
-.contact-inner { text-align: center; }
+.contact-inner {
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.contact-inner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 60% 55% at 50% 0%,
+    color-mix(in srgb, var(--accent) 10%, transparent),
+    transparent 72%
+  );
+  pointer-events: none;
+}
+.contact-inner > * { position: relative; }
+.contact-inner:hover {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
+}
 
 .contact-desc {
   color: var(--text-dim);

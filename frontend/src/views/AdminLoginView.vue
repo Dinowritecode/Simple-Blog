@@ -88,7 +88,6 @@ async function submit() {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 16px;
-  box-shadow: var(--shadow);
   padding: 40px 36px;
   display: flex;
   flex-direction: column;

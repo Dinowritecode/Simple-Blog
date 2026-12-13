@@ -1,0 +1,421 @@
+/* ============================================================
+   后台通用排版（页面管理 / 设置 / 备份迁移共用）
+   ------------------------------------------------------------
+   结构：
+     .adm-page                 整页容器（最大 1180px）
+       .adm-hero               页头横幅：标题 + 英文小标 + 说明 + 右侧操作
+       .adm-subnav             吸顶分区导航（点一下平滑滚到对应分区）
+       .adm-section            一个功能分区：分区标题 + 卡片网格
+         .adm-grid             卡片网格（.cols-2 / .cols-3，窄屏自动单列）
+           .adm-card           单张设置卡片
+             .adm-card-head    图标徽章 + 标题 + 一句说明
+             .adm-card-body    表单内容
+             .adm-card-foot    底部：左侧状态提示，右侧按钮（始终贴底对齐）
+   视觉沿用扁平简洁风：无阴影、无荧光光晕，纯靠清晰描边与底色区分层次。
+   ============================================================ */
+
+/* 后台全局去阴影、去荧光光晕（覆盖全局的 --shadow / .title-bar / .btn-primary） */
+.admin {
+  --shadow: none;
+  --shadow-hover: none;
+  --accent-glow: none;
+}
+.admin .title-bar {
+  background: var(--accent);
+  box-shadow: none;
+}
+.admin .btn-primary,
+.admin .btn-primary:hover,
+.admin .btn-sm,
+.admin .btn-sm:hover {
+  box-shadow: none;
+}
+.admin .btn-primary:hover,
+.admin .btn-sm:not(.ghost):hover:not(:disabled) {
+  filter: none;
+  opacity: 0.9;
+}
+
+.adm-page {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+/* ---------- 页头横幅 ---------- */
+.adm-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 24px 28px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+/* 右上角一颗淡淡的四角星 —— 和登录页、前台的 ✦ 装饰同一种语言 */
+.adm-hero::after {
+  content: "✦";
+  position: absolute;
+  right: 22px;
+  top: -14px;
+  font-size: 92px;
+  line-height: 1;
+  color: color-mix(in srgb, var(--accent) 13%, transparent);
+  pointer-events: none;
+  transform: rotate(12deg);
+}
+.adm-hero-text { position: relative; z-index: 1; min-width: 0; }
+.adm-kicker {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+  margin-bottom: 6px;
+}
+.adm-hero h1 {
+  display: flex;
+  align-items: center;
+  font-size: 1.55rem;
+  line-height: 1.3;
+  margin-bottom: 6px;
+}
+.adm-hero h1 .title-bar { height: 1.05em; width: 5px; }
+.adm-hero p {
+  color: var(--text-dim);
+  font-size: 13.5px;
+  line-height: 1.75;
+  max-width: 640px;
+}
+.adm-hero-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ---------- 吸顶分区导航 ---------- */
+.adm-subnav {
+  position: sticky;
+  top: 12px;
+  z-index: 20;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+.adm-subnav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.adm-subnav button:hover { color: var(--accent-ink); background: var(--accent-soft); }
+.adm-subnav button.on {
+  color: var(--on-accent);
+  background: var(--accent-fill);
+}
+
+/* ---------- 分区 ---------- */
+.adm-section { scroll-margin-top: 84px; }
+.adm-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.adm-section-head h2 {
+  display: flex;
+  align-items: center;
+  font-size: 1.12rem;
+  font-weight: 700;
+}
+.adm-section-head .en {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.adm-section-head .sub { font-size: 12.5px; color: var(--text-dim); }
+
+/* ---------- 卡片网格 ---------- */
+.adm-grid {
+  display: grid;
+  gap: 18px;
+  align-items: stretch;
+}
+.adm-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.adm-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.adm-grid .span-all { grid-column: 1 / -1; }
+.adm-grid .span-2 { grid-column: span 2; }
+/* 一列里竖着叠两张小卡片，用来和旁边一张高卡片对齐 */
+.adm-stack { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.adm-stack > .adm-card { flex: 1; }
+
+@media (max-width: 1080px) {
+  .adm-grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .adm-grid.cols-2,
+  .adm-grid.cols-3 { grid-template-columns: minmax(0, 1fr); }
+  .adm-grid .span-2 { grid-column: auto; }
+}
+
+/* ---------- 卡片 ---------- */
+.adm-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px 22px;
+  transition: border-color 0.2s ease;
+}
+.adm-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+.adm-card.danger { border-color: color-mix(in srgb, #e5484d 38%, var(--border)); }
+.adm-card.danger:hover {
+  border-color: color-mix(in srgb, #e5484d 62%, var(--border));
+}
+
+.adm-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.adm-ico {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  font-size: 18px;
+  line-height: 1;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.adm-card.danger .adm-ico {
+  background: color-mix(in srgb, #e5484d 12%, transparent);
+  border-color: color-mix(in srgb, #e5484d 28%, transparent);
+}
+.adm-card-title { min-width: 0; }
+.adm-card-title h3 { font-size: 15px; font-weight: 700; line-height: 1.4; margin-bottom: 3px; }
+.adm-card-title p { font-size: 12.5px; color: var(--text-dim); line-height: 1.7; }
+.adm-card-title p code,
+.adm-card-body code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.adm-card-body { flex: 1; min-width: 0; }
+.adm-card-body .m-field:last-child { margin-bottom: 0; }
+
+/* 底部操作行：flex 列 + margin-top:auto，同一行的卡片按钮永远对齐在底边 */
+.adm-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+}
+.adm-card-foot .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.adm-hint {
+  font-size: 12px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  word-break: break-all;
+  min-width: 0;
+}
+
+/* 状态小圆点：启用 = 主题色，关闭 = 灰 */
+.adm-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: 1px;
+  background: var(--text-dim);
+}
+.adm-dot.on { background: var(--accent); }
+
+/* 两列表单 */
+.adm-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.adm-form-grid .wide { grid-column: 1 / -1; }
+@media (max-width: 560px) { .adm-form-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* 开关：做成胶囊 switch，比裸复选框更像设置项 */
+.adm-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
+  cursor: pointer;
+  user-select: none;
+}
+.adm-switch + .adm-switch { margin-top: 8px; }
+.adm-switch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.adm-switch-text b { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.adm-switch-text small { font-size: 12px; color: var(--text-dim); }
+.adm-switch input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+.adm-switch input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.adm-switch input:checked { background: var(--accent-fill); }
+.adm-switch input:checked::after { transform: translateX(18px); }
+
+/* 单选卡（字体 / 渲染后端 / 拖尾方式） */
+.adm-choices { display: grid; gap: 8px; }
+.adm-choices.row { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.adm-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.adm-choice:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.adm-choice.on { border-color: var(--accent); background: var(--accent-soft); }
+.adm-choice input { margin-top: 3px; accent-color: var(--accent); flex-shrink: 0; cursor: pointer; }
+.adm-choice-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.adm-choice-body b { font-size: 13px; font-weight: 600; color: var(--text); }
+.adm-choice-body small { font-size: 11.5px; color: var(--text-dim); line-height: 1.55; }
+
+/* 小标题（卡片内部的分组） */
+.adm-label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+.adm-label em {
+  font-style: normal;
+  font-weight: 500;
+  font-family: var(--font-mono);
+  color: var(--accent-ink);
+  margin-left: 6px;
+}
+
+/* 滑块 / 取色 */
+.adm-range {
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.adm-color-row { display: flex; align-items: center; gap: 8px; }
+.adm-color-row input[type="color"] {
+  width: 44px;
+  height: 38px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.adm-color-row input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  outline: none;
+}
+.adm-color-row input[type="text"]:focus { border-color: var(--accent); }
+
+/* 统一输入框（设置页用） */
+.adm-input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.18s ease;
+}
+.adm-input:focus {
+  border-color: var(--accent);
+}
+.adm-input[readonly] { color: var(--text-dim); background: var(--bg-alt); }
+.m-field input:focus,
+.m-field textarea:focus { box-shadow: none; }
+
+.adm-state { text-align: center; color: var(--text-dim); padding: 80px 0; }
+
+@media (max-width: 760px) {
+  .adm-hero { padding: 20px; }
+  .adm-hero::after { font-size: 64px; }
+  .adm-subnav { top: 8px; }
+  .adm-card { padding: 18px; }
+}

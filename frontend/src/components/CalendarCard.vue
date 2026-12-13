@@ -93,6 +93,11 @@ const calendar = computed(() => {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 16px 18px 18px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.cal-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
 }
 
 /* 月份切换头 */
@@ -141,9 +146,14 @@ const calendar = computed(() => {
   font-size: 12.5px;
   color: var(--text);
   border-radius: 7px;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+.cal-d:not(.is-empty):not(.is-today):hover {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 .cal-d.is-empty { visibility: hidden; }
-/* 今天：圆形选中（原来是方形块），所以单独限宽 + 居中 */
+/* 今天：圆形选中 + 柔和蔚蓝光晕 */
 .cal-d.is-today {
   width: 26px;
   margin: 0 auto;
@@ -151,5 +161,6 @@ const calendar = computed(() => {
   background: var(--accent-fill);
   color: var(--on-accent);
   font-weight: 700;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 </style>

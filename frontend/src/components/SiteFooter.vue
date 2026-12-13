@@ -16,8 +16,9 @@ const year = new Date().getFullYear()
 
 <style scoped>
 .footer {
+  position: relative;
   border-top: 1px solid var(--glass-border);
-  padding: 32px 24px;
+  padding: 36px 24px 32px;
   text-align: center;
   color: var(--text-dim);
   font-size: 13.5px;
@@ -25,6 +26,18 @@ const year = new Date().getFullYear()
   background: var(--glass-panel-bg);
   backdrop-filter: var(--glass-panel-blur);
   -webkit-backdrop-filter: var(--glass-panel-blur);
+}
+.footer::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(240px, 50%);
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0.55;
+  pointer-events: none;
 }
 
 .footer p { margin: 0; }

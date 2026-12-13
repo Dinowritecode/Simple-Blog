@@ -292,8 +292,8 @@ const isDay = computed(() => {
   transition: transform 0.4s ease, box-shadow 0.4s ease;
 }
 .avatar:hover {
-  transform: translateY(-4px) scale(1.02);
-  box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow);
+  transform: translateY(-4px) scale(1.03);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 34%, transparent), var(--shadow);
 }
 
 /* 标题用衬线体：参考图那种「淡雅大标题」的感觉，中文回退到宋体系 */
@@ -365,7 +365,11 @@ const isDay = computed(() => {
 .hero-cta:hover {
   text-decoration: none;
   transform: translateY(-2px);
-  box-shadow: 0 14px 34px rgba(8, 12, 20, 0.36);
+  color: var(--accent-ink);
+  box-shadow: 0 14px 34px color-mix(in srgb, var(--accent) 28%, rgba(8, 12, 20, 0.28));
+}
+.hero-cta:active {
+  transform: translateY(0) scale(0.98);
 }
 .cta-arrow {
   font-size: 14px;

@@ -401,9 +401,8 @@ onBeforeUnmount(() => {
   padding: 4px;
   list-style: none;
   background: var(--card);
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: var(--shadow-lg, 0 12px 30px rgba(0, 0, 0, 0.18));
 }
 .cat-menu button {
   display: block;

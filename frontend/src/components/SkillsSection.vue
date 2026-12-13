@@ -68,13 +68,13 @@ const skills = [
   transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
 }
 .skill-card:hover {
-  transform: translateY(-5px);
-  border-color: var(--accent);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
 }
 
 .skill-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-/* 语言缩写方块：等宽字体 + 主题色淡底，和标签是同一种排版语言 */
+/* 语言缩写方块：等宽字体 + 主题色清透底纹与细描边 */
 .skill-logo {
   display: inline-flex;
   align-items: center;
@@ -83,7 +83,12 @@ const skills = [
   height: 38px;
   flex-shrink: 0;
   border-radius: 10px;
-  background: var(--accent-soft);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 16%, transparent),
+    color-mix(in srgb, var(--accent) 7%, transparent)
+  );
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
   color: var(--accent-ink);
   font-family: var(--font-mono);
   font-size: 13px;
@@ -101,8 +106,13 @@ const skills = [
   font-size: 12.5px;
   color: var(--accent-ink);
   background: var(--accent-soft);
-  border: 1px solid transparent;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
   border-radius: 999px;
   padding: 3px 12px;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.skill-card:hover .tags li {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 </style>

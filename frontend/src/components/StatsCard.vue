@@ -61,12 +61,13 @@ const uptimeText = computed(() => {
     <h3 class="stats-title"><span class="title-bar"></span> 全站统计</h3>
 
     <ul class="stats-list">
-      <li><span class="k">文章</span><b>{{ stats.posts }}</b></li>
-      <li><span class="k">分类</span><b>{{ stats.categories }}</b></li>
-      <li><span class="k">标签</span><b>{{ stats.tags }}</b></li>
+      <li><b>{{ stats.posts }}</b><span class="k">文章</span></li>
+      <li><b>{{ stats.categories }}</b><span class="k">分类</span></li>
+      <li><b>{{ stats.tags }}</b><span class="k">标签</span></li>
     </ul>
 
     <div class="stats-uptime">
+      <span class="uptime-dot" aria-hidden="true"></span>
       <template v-if="uptime">
         已连续运行 <b>{{ uptimeText }}</b>
       </template>
@@ -85,41 +86,73 @@ const uptimeText = computed(() => {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 18px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.stats:hover {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--glass-border));
+  box-shadow: var(--shadow-hover);
 }
 
 .stats-title {
   font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 700;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   letter-spacing: 0.3px;
   /* 与前面的主题色竖线垂直居中对齐 */
   display: flex;
   align-items: center;
 }
 
-.stats-list { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+/* 三列紧凑数字网格：数字在上、标签在下，清透易读 */
+.stats-list {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  text-align: center;
+}
 .stats-list li {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  font-size: 13.5px;
+  gap: 3px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  transition: background 0.2s ease;
 }
-.stats-list .k { color: var(--text-dim); }
+.stats-list li:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.stats-list .k { font-size: 11.5px; color: var(--text-dim); }
 .stats-list b {
   font-family: var(--font-mono);
-  font-size: 15px;
+  font-size: 17px;
+  line-height: 1.2;
   color: var(--accent-ink);
+  font-variant-numeric: tabular-nums;
 }
 
 .stats-uptime {
   margin-top: 12px;
   padding-top: 11px;
   border-top: 1px dashed var(--border);
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   font-size: 12.5px;
-  line-height: 1.8;
+  line-height: 1.6;
   color: var(--text-dim);
+}
+.uptime-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  flex-shrink: 0;
 }
 /* 时长数字用等宽 + tabular-nums，避免每秒跳动时宽度抖 */
 .stats-uptime b {

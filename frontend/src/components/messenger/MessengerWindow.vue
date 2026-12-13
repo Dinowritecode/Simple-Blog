@@ -86,7 +86,7 @@ const myLevel = computed(() => user.value?.level || 1)
         <aside class="mz-side">
           <button
             class="mz-side-btn"
-            :class="{ on: view === 'friends' && listMode === 'friends' }"
+            :class="{ on: listMode === 'friends' }"
             :title="`成员（我：${displayName}）`"
             @click="showFriends"
           >
@@ -98,7 +98,7 @@ const myLevel = computed(() => user.value?.level || 1)
           </button>
           <button
             class="mz-side-btn"
-            :class="{ on: view === 'friends' && listMode === 'chats' }"
+            :class="{ on: listMode === 'chats' }"
             title="未读信息"
             @click="showChats"
           >
@@ -243,14 +243,15 @@ const myLevel = computed(() => user.value?.level || 1)
    上提 3px 后两者的视觉中心落在一水平线上。
    动画带 both 填充，所以结束态也停在这个上移后的位置。 */
 @keyframes mz-bar-logo-in {
-  from { transform: translateY(-3px) scale(0.3); opacity: 0; }
-  to   { transform: translateY(-3px) scale(1); opacity: 1; }
+  from { transform: translateY(-1px) scale(0.3); opacity: 0; }
+  to   { transform: translateY(-1px) scale(1); opacity: 1; }
 }
 .mz-bar-title {
   color: #fff;
   font-size: 15px;
   font-weight: 700;
-  letter-spacing: 1px;
+  line-height: 1;
+  letter-spacing: 0.8px;
 }
 .mz-bar-spacer { flex: 1; }
 .mz-bar-close {
@@ -305,10 +306,10 @@ const myLevel = computed(() => user.value?.level || 1)
   color: #fff;
   font-size: 22px;
   font-weight: 800;
-  /* 字距收紧：原来 6px 太散，且末尾多出一个字距会让整行看起来偏左 */
   letter-spacing: 1.5px;
-  /* 末尾那份字距把排版中心推左了；再右移一些，让文字中线对准图标（桃子剪影）中线 */
-  padding-left: 20px;
+  /* 只补偿末尾一份字距，确保文字中线严格对准图标中心 */
+  padding-left: 1.5px;
+  text-align: center;
 }
 
 /* ---------------- ④ 主界面 ---------------- */
@@ -323,11 +324,8 @@ const myLevel = computed(() => user.value?.level || 1)
   overflow: hidden;
 }
 
-/* 列表列的宽度：FriendList 自己写死了 320px，这里统一收到一个变量上，
-   窄屏再压缩，好给右侧的聊天区留出空间（聊天区是 flex:1，占满剩下的空白）。 */
+/* 列表列的宽度统一由变量控制，切换资料卡/聊天时保持左右边距一致不抖动 */
 .mz-window :deep(.list-col) { width: var(--mz-list-w); }
-/* 聊天时右侧是白色面板，列表行贴边会显得顶手，稍微内收一点 */
-.mz-window:has(.chat-pane) :deep(.list-col) { padding-left: 6px; padding-right: 6px; }
 
 /* 左侧灰色图标栏：粉色层上移的同时从左侧滑入（关闭时再滑出去）。
    注意 padding-top: 0 —— 上面不留缝，第一个按钮（选中方框）正好和顶部粉色
