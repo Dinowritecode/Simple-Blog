@@ -126,7 +126,7 @@ const pageList = computed(() => {
 </template>
 
 <style scoped>
-.blog-state { color: var(--text-dim); padding: 40px 0; }
+.blog-state { color: var(--text-dim); padding: 40px 0; text-align: center; }
 .blog-error { color: #e5484d; }
 
 /* 块状布局：等宽卡片自动铺排（960px 内容区下为 3 列） */

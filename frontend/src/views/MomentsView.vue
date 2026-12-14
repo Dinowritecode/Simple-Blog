@@ -13,6 +13,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { api } from '../api'
 import { useAuth } from '../composables/useAuth'
 import { useToast } from '../composables/useToast'
+import { openImageViewer } from '../composables/useImageViewer'
 import CommentSection from '../components/comment/CommentSection.vue'
 import photoUrl from '../others/photo.jpg'
 
@@ -207,7 +208,7 @@ function toggleComments(m) {
 
 // ---------- 分享 ----------
 async function share(m) {
-  const url = `${location.origin}/moments#m-${m.id}`
+  const url = `${location.origin}/moments/${m.id}`
   const title = (m.content || '一条说说').slice(0, 40)
   if (navigator.share) {
     try {
@@ -256,6 +257,9 @@ function authorLetter(m) {
 function myAvatar() {
   return avatarUrl.value || photoUrl
 }
+function viewImage(m, i) {
+  openImageViewer(m.images || [], i)
+}
 </script>
 
 <template>
@@ -303,40 +307,49 @@ function myAvatar() {
       <!-- 列表 -->
       <div v-if="loading" class="moments-state">加载中…</div>
       <div v-else-if="error" class="moments-state is-error">{{ error }}</div>
-      <div v-else-if="!items.length" class="moments-state">还没有说说，来发第一条吧。</div>
+      <div v-else-if="!items.length" class="moments-state">这里空空如也~</div>
 
       <div v-else class="moments-list">
         <article v-for="m in items" :id="'m-' + m.id" :key="m.id" class="moment" v-reveal>
-          <header class="m-head">
-            <router-link v-if="m.author?.id" class="avatar" style="--avatar-size: 38px" :to="`/u/${m.author.id}`" :title="`看 ${m.author.nickname || 'TA'} 的主页`">
-              <img v-if="authorAvatar(m)" :src="authorAvatar(m)" alt="" />
-              <span v-else class="avatar-letter">{{ authorLetter(m) }}</span>
-            </router-link>
-            <span v-else class="avatar" style="--avatar-size: 38px">
-              <img v-if="authorAvatar(m)" :src="authorAvatar(m)" alt="" />
-              <span v-else class="avatar-letter">{{ authorLetter(m) }}</span>
-            </span>
-            <div class="m-who">
-              <router-link v-if="m.author?.id" class="m-name" :to="`/u/${m.author.id}`">
-                {{ m.author?.nickname || '匿名' }}
-                <i v-if="m.author?.role === 'admin'" class="badge-admin">站长</i>
-              </router-link>
-              <span v-else class="m-name">
-                {{ m.author?.nickname || '匿名' }}
-                <i v-if="m.author?.role === 'admin'" class="badge-admin">站长</i>
-              </span>
-              <span class="m-time">{{ timeAgo(m.createdAt) }}</span>
+          <router-link v-if="m.author?.id" class="avatar m-avatar" style="--avatar-size: 40px" :to="`/u/${m.author.id}`" :title="`看 ${m.author.nickname || 'TA'} 的主页`">
+            <img v-if="authorAvatar(m)" :src="authorAvatar(m)" alt="" />
+            <span v-else class="avatar-letter">{{ authorLetter(m) }}</span>
+          </router-link>
+          <span v-else class="avatar m-avatar" style="--avatar-size: 40px">
+            <img v-if="authorAvatar(m)" :src="authorAvatar(m)" alt="" />
+            <span v-else class="avatar-letter">{{ authorLetter(m) }}</span>
+          </span>
+
+          <div class="m-body">
+            <header class="m-head">
+              <div class="m-who">
+                <router-link v-if="m.author?.id" class="m-name" :to="`/u/${m.author.id}`">
+                  {{ m.author?.nickname || '匿名' }}
+                  <i v-if="m.author?.role === 'admin'" class="badge-admin">站长</i>
+                </router-link>
+                <span v-else class="m-name">
+                  {{ m.author?.nickname || '匿名' }}
+                  <i v-if="m.author?.role === 'admin'" class="badge-admin">站长</i>
+                </span>
+                <span class="m-time">{{ timeAgo(m.createdAt) }}</span>
+              </div>
+              <button v-if="canDelete(m)" class="m-del" title="删除这条说说" @click="remove(m)">删除</button>
+            </header>
+
+            <p v-if="m.content" class="m-text">{{ m.content }}</p>
+
+            <div v-if="m.images && m.images.length" class="m-media" :class="'n' + Math.min(m.images.length, 5)">
+              <img
+                v-for="(src, i) in m.images"
+                :key="i"
+                :src="src"
+                alt=""
+                loading="lazy"
+                @click="viewImage(m, i)"
+              />
             </div>
-            <button v-if="canDelete(m)" class="m-del" title="删除这条说说" @click="remove(m)">删除</button>
-          </header>
 
-          <p v-if="m.content" class="m-text">{{ m.content }}</p>
-
-          <div v-if="m.images && m.images.length" class="m-media" :class="'n' + Math.min(m.images.length, 5)">
-            <img v-for="(src, i) in m.images" :key="i" :src="src" alt="" loading="lazy" />
-          </div>
-
-          <footer class="m-actions">
+            <footer class="m-actions">
             <span class="m-stat" title="浏览量">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>
               {{ m.views }}
@@ -353,11 +366,12 @@ function myAvatar() {
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
               分享
             </button>
-          </footer>
+            </footer>
 
-          <!-- 评论：与文章页同一个组件，样式完全一致 -->
-          <div v-if="openComments[m.id]" class="m-comments">
-            <CommentSection :moment-id="m.id" />
+            <!-- 评论：与文章页同一个组件，样式完全一致 -->
+            <div v-if="openComments[m.id]" class="m-comments">
+              <CommentSection :moment-id="m.id" />
+            </div>
           </div>
         </article>
       </div>
@@ -505,23 +519,22 @@ function myAvatar() {
 }
 .moments-state.is-error { color: #e5484d; }
 
-.moments-list { display: flex; flex-direction: column; gap: 14px; }
+.moments-list { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 
+/* 推特式时间线：不套卡片，头像在左，正文/图片/操作在右，条目之间细线分隔 */
 .moment {
-  background: var(--card);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 16px 18px 12px;
+  display: flex;
+  gap: 12px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
   scroll-margin-top: 84px;
-  transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
-.moment:hover {
-  border-color: color-mix(in srgb, var(--accent) 36%, var(--glass-border));
-  box-shadow: var(--shadow-hover);
-}
+.moment:last-child { border-bottom: none; }
 
-.m-head { display: flex; align-items: center; gap: 10px; }
+.m-avatar { flex-shrink: 0; }
+.m-body { flex: 1; min-width: 0; }
+
+.m-head { display: flex; align-items: flex-start; gap: 10px; }
 .m-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .m-name { font-size: 14px; font-weight: 700; color: var(--text); display: inline-flex; align-items: center; }
 /* 作者的头像与昵称都通向个人主页 */
@@ -542,7 +555,7 @@ a.avatar:hover { transform: translateY(-1px); box-shadow: 0 0 0 2px var(--accent
 .m-del:hover { background: rgba(229, 72, 77, 0.1); color: #e5484d; }
 
 .m-text {
-  margin: 10px 0 0;
+  margin: 6px 0 0;
   font-size: 15px;
   line-height: 1.75;
   color: var(--text);
@@ -559,6 +572,7 @@ a.avatar:hover { transform: translateY(-1px); box-shadow: 0 0 0 2px var(--accent
   border-radius: 10px;
   background: var(--bg-alt);
   display: block;
+  cursor: zoom-in;
 }
 .m-media.n1 { grid-template-columns: minmax(0, 1fr); max-width: 420px; }
 .m-media.n1 img { max-height: 380px; }
@@ -632,7 +646,7 @@ a.avatar:hover { transform: translateY(-1px); box-shadow: 0 0 0 2px var(--accent
 
 @media (max-width: 760px) {
   .composer { padding: 14px; }
-  .moment { padding: 14px 14px 10px; }
+  .moment { padding: 14px 0; gap: 10px; }
   .m-media.n3,
   .m-media.n5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

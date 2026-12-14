@@ -17,6 +17,7 @@ import { api } from '../api'
 import { useAuth } from '../composables/useAuth'
 import { useSite } from '../composables/useSite'
 import { useToast } from '../composables/useToast'
+import { openImageViewer } from '../composables/useImageViewer'
 import photoUrl from '../others/photo.jpg'
 
 const route = useRoute()
@@ -164,6 +165,13 @@ function openMoments() {
   router.push({ path: '/moments', hash: moments.value.length ? `#m-${moments.value[0].id}` : undefined })
 }
 
+function openMoment(m) {
+  router.push(`/moments/${m.id}`)
+}
+function viewMomentImage(m, i) {
+  openImageViewer(m.images || [], i)
+}
+
 function avatarOf(u) {
   return u?.avatar || (u?.id === 1 ? photoUrl : '')
 }
@@ -261,7 +269,15 @@ function avatarOf(u) {
         <div v-if="!moments.length" class="profile-state">还没有发过说说。</div>
 
         <div v-else class="profile-moments">
-          <article v-for="m in moments" :key="m.id" class="pm">
+          <article
+            v-for="m in moments"
+            :key="m.id"
+            class="pm"
+            role="link"
+            tabindex="0"
+            @click="openMoment(m)"
+            @keydown.enter="openMoment(m)"
+          >
             <div class="pm-head">
               <b>{{ timeAgo(m.createdAt) }}</b>
               <span class="pm-stats">
@@ -272,7 +288,14 @@ function avatarOf(u) {
             </div>
             <p v-if="m.content" class="pm-text">{{ m.content }}</p>
             <div v-if="m.images && m.images.length" class="pm-media">
-              <img v-for="(src, i) in m.images.slice(0, 3)" :key="i" :src="src" alt="" loading="lazy" />
+              <img
+                v-for="(src, i) in m.images.slice(0, 3)"
+                :key="i"
+                :src="src"
+                alt=""
+                loading="lazy"
+                @click.stop="viewMomentImage(m, i)"
+              />
               <span v-if="m.images.length > 3" class="pm-media-more">+{{ m.images.length - 3 }}</span>
             </div>
           </article>
@@ -541,20 +564,18 @@ function avatarOf(u) {
 .profile-more:hover { background: var(--accent-soft); }
 
 .profile-moments {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
-  gap: 12px;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
 }
 .pm {
-  background: var(--card-bg);
-  backdrop-filter: var(--card-blur);
-  -webkit-backdrop-filter: var(--card-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 14px 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.18s ease;
 }
+.pm:last-child { border-bottom: none; }
+.pm:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .pm-head {
   display: flex;
   align-items: center;
@@ -579,6 +600,7 @@ function avatarOf(u) {
   object-fit: cover;
   border-radius: 8px;
   background: var(--bg-alt);
+  cursor: zoom-in;
 }
 .pm-media-more {
   align-self: flex-end;
@@ -596,7 +618,6 @@ function avatarOf(u) {
   .profile-back { left: 16px; }
   .panel { padding: 4px 12px 14px; }
   .panel-stat b { font-size: 1rem; }
-  .profile-moments { grid-template-columns: 1fr; }
   .pm-media img { width: 72px; height: 72px; }
 }
 </style>

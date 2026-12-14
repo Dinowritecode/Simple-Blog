@@ -8,6 +8,7 @@ const routes = [
   { path: '/blog/:slug', name: 'post', component: () => import('../views/BlogPostView.vue') },
   // 说说：类似 Twitter 的短动态，和文章完全分开
   { path: '/moments', name: 'moments', component: () => import('../views/MomentsView.vue') },
+  { path: '/moments/:id', name: 'moment', component: () => import('../views/MomentDetailView.vue') },
   // 个人主页：导航栏头像、任意评论区 / 说说的头像与昵称都指向这里
   { path: '/u/:id', name: 'user', component: () => import('../views/UserProfileView.vue') },
   // 站内搜索：?q=关键字&type=all|post|category|tag|user

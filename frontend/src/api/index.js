@@ -123,6 +123,7 @@ export const api = {
   // 读和点赞是公开的（匿名访客也能赞，按 blog_visitor Cookie 去重）；
   // 发布 / 删除 / 上传配图需要登录。
   listMoments: (params) => request('/moments' + qs(params)),
+  getMoment: (id) => request(`/moments/${id}`),
   likeMoment: (id) => request(`/moments/${id}/like`, { method: 'POST' }),
   viewMoment: (id) => request(`/moments/${id}/view`, { method: 'POST' }),
   createMoment: (data) => request('/user/moments', { method: 'POST', body: JSON.stringify(data) }),

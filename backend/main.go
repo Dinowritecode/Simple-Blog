@@ -178,6 +178,7 @@ func main() {
 
 		// 【说说】公开读 + 匿名点赞 / 记浏览（用 blog_visitor Cookie 去重）
 		api.GET("/moments", handleListMoments)                     // 说说列表（分页）
+		api.GET("/moments/:id", handleGetMoment)                   // 单条说说（详情页）
 		api.POST("/moments/:id/like", handleLikeMoment)            // 点赞 / 取消
 		api.POST("/moments/:id/view", handleViewMoment)            // 记录浏览（同访客只计一次）
 		api.GET("/moments/:id/comments", handleListMomentComments) // 评论列表（公开）

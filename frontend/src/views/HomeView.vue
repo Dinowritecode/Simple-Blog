@@ -11,6 +11,7 @@ import NoticeCard from '../components/NoticeCard.vue'
 import StatsCard from '../components/StatsCard.vue'
 import CalendarCard from '../components/CalendarCard.vue'
 import BlogSection from '../components/BlogSection.vue'
+import MomentsSection from '../components/MomentsSection.vue'
 import AboutSection from '../components/AboutSection.vue'
 import SkillsSection from '../components/SkillsSection.vue'
 import ProjectsSection from '../components/ProjectsSection.vue'
@@ -126,6 +127,7 @@ onBeforeUnmount(() => {
 
       <div class="lower">
         <BlogSection />
+        <MomentsSection />
         <AboutSection />
         <SkillsSection />
         <ProjectsSection />

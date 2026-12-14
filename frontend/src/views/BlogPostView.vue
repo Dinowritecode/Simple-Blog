@@ -20,6 +20,7 @@ import { formatDate } from '../utils/format'
 import CommentSection from '../components/comment/CommentSection.vue'
 import { useSite } from '../composables/useSite'
 import { useToast } from '../composables/useToast'
+import { openImageViewer } from '../composables/useImageViewer'
 import { highlightCode, normalizeLang } from '../utils/highlight'
 // 站点头像（与首页首屏、左侧名片同一张）
 import photoUrl from '../others/photo.jpg'
@@ -37,6 +38,22 @@ function goBack() {
   const back = window.history.state && window.history.state.back
   if (back) router.back()
   else router.push('/blog')
+}
+
+// 正文是 v-html 渲染的，图片不归 Vue 管；在容器上做事件委托，
+// 点中任意 <img> 就用全站图片查看器打开（同篇文章里的图片可左右切换）。
+function onContentClick(e) {
+  const root = contentRef.value
+  if (!root) return
+  const img = e.target && e.target.closest ? e.target.closest('img') : null
+  if (!img || !root.contains(img)) return
+  const imgs = [...root.querySelectorAll('img')]
+  if (!imgs.length) return
+  e.preventDefault()
+  openImageViewer(
+    imgs.map((el) => el.currentSrc || el.src),
+    Math.max(0, imgs.indexOf(img))
+  )
 }
 // 文章页背景图：与首页那张分开设置（后台「页面管理 → 文章页背景图」）
 const { homeBg } = useSite()
@@ -381,6 +398,7 @@ watch(() => route.params.slug, load)
               class="post-content"
               :class="{ 'is-collapsed': collapsed }"
               v-html="post.content"
+              @click="onContentClick"
             ></div>
 
             <div v-if="collapsed" class="post-more">
@@ -709,7 +727,7 @@ watch(() => route.params.slug, load)
 .post-content :deep(ul),
 .post-content :deep(ol) { margin: 0.9em 0 0.9em 1.4em; }
 .post-content :deep(li) { margin: 0.35em 0; }
-.post-content :deep(img) { max-width: 100%; height: auto; border-radius: 10px; margin: 1.2em 0; }
+.post-content :deep(img) { max-width: 100%; height: auto; border-radius: 10px; margin: 1.2em 0; cursor: zoom-in; }
 .post-content :deep(blockquote) {
   margin: 1.2em 0;
   padding: 2px 0 2px 16px;

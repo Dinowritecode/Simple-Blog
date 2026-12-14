@@ -165,6 +165,26 @@ func handleListMoments(c *gin.Context) {
 	})
 }
 
+// handleGetMoment GET /api/moments/:id —— 单条说说（点首页预览进详情页用）
+func handleGetMoment(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "非法的 ID"})
+		return
+	}
+
+	m, err := scanMoment(q.QueryRow(momentSelect+` WHERE m.id = ?`, visitorID(c), id))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "这条说说不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询失败"})
+		return
+	}
+	c.JSON(http.StatusOK, m)
+}
+
 // handleCreateMoment POST /api/user/moments（需登录）
 func handleCreateMoment(c *gin.Context) {
 	me := authUser(c)

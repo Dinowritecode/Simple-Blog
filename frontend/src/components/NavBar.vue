@@ -42,7 +42,7 @@ const sectionLinks = [
 const activeLabel = computed(() => {
   const path = route.path
   if (path === '/blog' || path.startsWith('/blog/')) return '博客'
-  if (path === '/moments') return '说说'
+  if (path === '/moments' || path.startsWith('/moments/')) return '说说'
   if (path === '/search') return '搜索'
   return ''
 })

@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import NavBar from './components/NavBar.vue'
 import SiteFooter from './components/SiteFooter.vue'
 import ToastHost from './components/ToastHost.vue'
+import ImageViewer from './components/ImageViewer.vue'
 import MessengerWidget from './components/messenger/MessengerWidget.vue'
 import { useAuth } from './composables/useAuth'
 import { useSite } from './composables/useSite'
@@ -29,6 +30,7 @@ onMounted(init)
   <router-view />
   <SiteFooter v-if="showChrome()" />
   <ToastHost />
+  <ImageViewer />
   <!-- 桃信：右下角消息小圆钮 + 私信小窗（登录后才出现，不是独立路由页面） -->
   <MessengerWidget v-if="showChrome()" />
 </template>
