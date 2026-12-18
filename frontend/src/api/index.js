@@ -152,6 +152,21 @@ export const api = {
   createComment: (postId, data) =>
     request(`/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify(data) }),
 
+  // ---------- 相册（浏览/点赞公开，评论需登录，创建/上传仅限站长） ----------
+  listAlbums: () => request('/albums'),
+  getAlbum: (id) => request(`/albums/${id}`),
+  likeAlbum: (id) => request(`/albums/${id}/like`, { method: 'POST' }),
+  likeAlbumPhoto: (photoId) => request(`/albums/photos/${photoId}/like`, { method: 'POST' }),
+  listAlbumComments: (id) => request(`/albums/${id}/comments`),
+  createAlbumComment: (id, data) =>
+    request(`/albums/${id}/comments`, { method: 'POST', body: JSON.stringify(data) }),
+  adminCreateAlbum: (data) => request('/admin/albums', { method: 'POST', body: JSON.stringify(data) }),
+  adminUpdateAlbum: (id, data) => request(`/admin/albums/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  adminDeleteAlbum: (id) => request(`/admin/albums/${id}`, { method: 'DELETE' }),
+  adminAddAlbumPhotos: (id, photos) =>
+    request(`/admin/albums/${id}/photos`, { method: 'POST', body: JSON.stringify({ photos }) }),
+  adminDeleteAlbumPhoto: (photoId) => request(`/admin/albums/photos/${photoId}`, { method: 'DELETE' }),
+
   // ---------- 管理：文章 ----------
   adminListPosts: (params) => request('/admin/posts' + qs(params)),
   adminGetPost: (id) => request(`/admin/posts/${id}`),

@@ -129,11 +129,11 @@ const pageList = computed(() => {
 .blog-state { color: var(--text-dim); padding: 40px 0; text-align: center; }
 .blog-error { color: #e5484d; }
 
-/* 块状布局：等宽卡片自动铺排（960px 内容区下为 3 列） */
+/* 中栏最多两列，小屏单列。 */
 .blog-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 22px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: clamp(16px, 2vw, 22px);
 }
 
 .pager {
@@ -142,7 +142,7 @@ const pageList = computed(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin-top: 36px;
+  margin-top: 24px;
 }
 .pager-btn,
 .pager-num {

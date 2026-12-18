@@ -180,4 +180,43 @@ const age = computed(() => {
 .pc-facts li:last-child { border-bottom: none; padding-bottom: 0; }
 .pc-facts .k { color: var(--text-dim); }
 .pc-facts .v { color: var(--text); font-weight: 600; font-family: var(--font-mono); }
+
+/* 手机端：取消卡片外壳并入白色区域；生日 / 星座 / 年龄 / 性别合并成紧凑行内标签 */
+@media (max-width: 760px) {
+  .pc {
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 8px 4px 18px;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .pc::before { display: none; }
+  .pc:hover { border-color: var(--border); box-shadow: none; }
+  .pc-top {
+    padding-bottom: 10px;
+    border-bottom: none;
+    gap: 6px;
+  }
+  .pc-avatar { width: 64px; height: 64px; }
+  .pc-facts {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 8px;
+  }
+  .pc-facts li {
+    border-bottom: none;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+    font-size: 12px;
+    gap: 5px;
+  }
+  .pc-facts .k { font-size: 11.5px; }
+  .pc-facts .v { font-size: 12px; }
+}
 </style>

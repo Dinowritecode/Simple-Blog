@@ -516,16 +516,35 @@ async function submitRegister() {
   color: var(--text-dim);
 }
 
-/* ---------- 小屏：只留表单 ---------- */
+/* ---------- 小屏：顶部保留动漫横幅 + 返回按钮，下方圆角卡片承接表单 ---------- */
 @media (max-width: 860px) {
   .auth-page {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
+    min-height: 100svh;
   }
   .auth-left {
-    display: none;
+    display: flex;
+    height: 156px;
+    flex-shrink: 0;
+    padding: 16px 18px;
+  }
+  .auth-right {
+    flex: 1;
+    position: relative;
+    z-index: 2;
+    margin-top: -22px;
+    border-radius: 24px 24px 0 0;
+    background: var(--bg);
+    box-shadow: 0 -8px 24px rgba(15, 23, 42, 0.08);
   }
   .auth-panel {
-    padding: 32px 20px;
+    align-items: flex-start;
+    padding: 28px 22px 36px;
   }
+  .auth-form h1 { font-size: 1.45rem; }
+  .auth-sub { margin-bottom: 24px; }
+  .field { margin-bottom: 18px; }
+  .auth-switch { margin-top: 22px; }
 }
 </style>

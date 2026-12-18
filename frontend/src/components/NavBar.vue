@@ -17,18 +17,11 @@ const { homeBg, ownerNickname } = useSite()
 const brandParts = computed(() => splitName(ownerNickname.value || '凛冬RinEyece'))
 const menuOpen = ref(false)
 
-// 站内页面链接（独立路由，不是首页锚点）
 const pageLinks = [
   { to: { path: '/' }, label: '首页' },
-  { to: { path: '/moments' }, label: '说说' }
-]
-// 首页区块锚点链接（博客列表已并入首页，所以「博客」也走页内锚点）
-const sectionLinks = [
   { to: { path: '/', hash: '#blog' }, label: '博客' },
-  { to: { path: '/', hash: '#about' }, label: '关于' },
-  { to: { path: '/', hash: '#skills' }, label: '技能' },
-  { to: { path: '/', hash: '#projects' }, label: '项目' },
-  { to: { path: '/', hash: '#contact' }, label: '联系' }
+  { to: { path: '/moments' }, label: '说说' },
+  { to: { path: '/albums' }, label: '相册' }
 ]
 
 // ---------- 当前页高亮 ----------
@@ -43,6 +36,7 @@ const activeLabel = computed(() => {
   const path = route.path
   if (path === '/blog' || path.startsWith('/blog/')) return '博客'
   if (path === '/moments' || path.startsWith('/moments/')) return '说说'
+  if (path === '/albums' || path.startsWith('/albums/')) return '相册'
   if (path === '/search') return '搜索'
   return ''
 })
@@ -237,13 +231,6 @@ watch(homeBg, () => nextTick(measureGlass))
           :class="{ active: activeLabel === link.label }"
           @click="closeMenu"
         >{{ link.label }}</router-link>
-        <router-link
-          v-for="link in sectionLinks"
-          :key="link.label"
-          :to="link.to"
-          :class="{ active: activeLabel === link.label }"
-          @click="closeMenu"
-        >{{ link.label }}</router-link>
         <!-- 小屏把搜索收进这个下拉菜单（桌面端用右上角的放大镜按钮） -->
         <router-link
           class="only-mobile"
@@ -362,22 +349,10 @@ watch(homeBg, () => nextTick(measureGlass))
 }
 .nav-links a:hover { color: var(--accent-ink); text-decoration: none; } /* 悬停变主题蓝 */
 
-/* 当前页：文字加深 + 一道主题色短下划线。
-   文字不直接用品牌蓝（15px 的亮蓝在白底上偏弱），品牌色交给那道下划线表达。 */
+/* 当前页：文字加深；不再单独画 2px 细下划线，避免与底边 4px 悬停滑条叠出两条横线 */
 .nav-links a { position: relative; }
 .nav-links a.active { color: var(--text); font-weight: 600; }
-.nav-links a.active::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 16px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
-}
 .nav-over-image .nav-links a.active { color: #fff; }
-.nav-over-image .nav-links a.active::after { background: #fff; }
 
 /* 导航栏还压在首页背景图上时：选项卡文字转白（灰字会淹在照片里）。
    阴影只是为了让白字在亮部也清楚，不改变文字本身的颜色。 */
@@ -460,26 +435,49 @@ watch(homeBg, () => nextTick(measureGlass))
   /* 移动端下拉菜单是整行带分隔线的形式，用不上滑动横线 */
   .nav-bar { display: none; }
 
-  /* 移动端下拉菜单：实底 + 下方圆角 + 投影。
-     用 --card（浅色 #fff / 深色 #171c26）而不是 --bg —— 面板要和页面底色分开，
-     否则菜单和背后内容同色，边界看不出来。 */
+  /* 移动端下拉菜单：精巧悬浮选项卡，停靠在右上角汉堡按钮下方，不再占满屏宽 */
   .nav-links {
     position: fixed;
-    inset: var(--nav-h) 0 auto 0;
+    top: calc(var(--nav-h) + 8px);
+    right: 14px;
+    left: auto;
+    bottom: auto;
+    width: 148px;
     flex-direction: column;
-    gap: 0;
+    gap: 2px;
     background: var(--card);
-    border-bottom: 1px solid var(--border);
-    border-radius: 0 0 14px 14px;
-    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14);
-    padding: 8px 24px 16px;
-    transform: translateY(-12px);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+    padding: 6px;
+    transform: translateY(-8px) scale(0.96);
+    transform-origin: top right;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.25s ease, transform 0.25s ease;
+    transition: opacity 0.2s ease, transform 0.2s ease;
   }
   .nav-links.open { opacity: 1; transform: none; pointer-events: auto; }
-  .nav-links a { padding: 12px 0; border-bottom: 1px solid var(--border); }
-  .nav-links a:last-child { border-bottom: none; }
+  .nav-links a,
+  .nav-over-image .nav-links a {
+    color: var(--text);
+    text-shadow: none;
+    padding: 9px 14px;
+    border-radius: 9px;
+    border-bottom: none;
+    font-size: 14px;
+    justify-content: flex-start;
+  }
+  .nav-links a:hover,
+  .nav-over-image .nav-links a:hover {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    text-shadow: none;
+  }
+  .nav-links a.active,
+  .nav-over-image .nav-links a.active {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
 }
 </style>

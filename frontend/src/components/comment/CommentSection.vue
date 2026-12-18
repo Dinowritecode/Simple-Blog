@@ -15,10 +15,12 @@ import { formatDateTime } from '../../utils/format'
 
 const props = defineProps({
   slug: { type: String, default: '' },
-  momentId: { type: Number, default: 0 }
+  momentId: { type: Number, default: 0 },
+  albumId: { type: Number, default: 0 }
 })
-// 说说模式：接口按 id 走，返回结构（items/total）与文章评论完全一致
+// 说说 / 相册模式：接口按 id 走，返回结构（items/total）与文章评论完全一致
 const isMoment = computed(() => props.momentId > 0)
+const isAlbum = computed(() => props.albumId > 0)
 const route = useRoute()
 const router = useRouter()
 const { isLoggedIn, user, displayName, avatarUrl } = useAuth()
@@ -42,9 +44,11 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const d = isMoment.value
-      ? await api.listMomentComments(props.momentId)
-      : await api.listComments(props.slug)
+    const d = isAlbum.value
+      ? await api.listAlbumComments(props.albumId)
+      : isMoment.value
+        ? await api.listMomentComments(props.momentId)
+        : await api.listComments(props.slug)
     items.value = d.items || []
     total.value = d.total || 0
     // 通知跳转：滚动到对应评论
@@ -93,7 +97,8 @@ async function submit() {
       content: text,
       parentId: replying.value ? replying.value.id : 0
     }
-    if (isMoment.value) await api.createMomentComment(props.momentId, payload)
+    if (isAlbum.value) await api.createAlbumComment(props.albumId, payload)
+    else if (isMoment.value) await api.createMomentComment(props.momentId, payload)
     else await api.createComment(props.slug, payload)
     content.value = ''
     replying.value = null

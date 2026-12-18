@@ -161,4 +161,19 @@ const uptimeText = computed(() => {
   font-variant-numeric: tabular-nums;
   padding: 0 1px;
 }
+
+/* 手机端：取消卡片外壳，直接并入白色区域最下方 */
+@media (max-width: 760px) {
+  .stats {
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 18px 4px 10px;
+    border-top: 1px solid var(--border);
+  }
+  .stats:hover { border-color: var(--border); box-shadow: none; }
+}
 </style>

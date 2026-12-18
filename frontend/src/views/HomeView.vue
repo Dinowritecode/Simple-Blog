@@ -1,5 +1,5 @@
 <script setup>
-// 首页：Hero（支持站长配置的背景图）+ 白色区域（博客 / 关于 / 技能 / 项目 / 联系）
+// 首页：Hero（支持站长配置的背景图）+ 白色区域（文章 / 近期说说）
 // 个人名片贴在页面最左端、文章区之外：
 //   · 滚到白色区域之前，它随页面一起滚动；
 //   · 白色区域占满页面（hero 完全滚出视口）后改为 fixed，钉住不动，其余内容继续滑。
@@ -12,10 +12,6 @@ import StatsCard from '../components/StatsCard.vue'
 import CalendarCard from '../components/CalendarCard.vue'
 import BlogSection from '../components/BlogSection.vue'
 import MomentsSection from '../components/MomentsSection.vue'
-import AboutSection from '../components/AboutSection.vue'
-import SkillsSection from '../components/SkillsSection.vue'
-import ProjectsSection from '../components/ProjectsSection.vue'
-import ContactSection from '../components/ContactSection.vue'
 import { useSite } from '../composables/useSite'
 
 // 首页背景图（来自 /api/settings，站长在后台「页面管理」配置）。
@@ -128,16 +124,12 @@ onBeforeUnmount(() => {
       <div class="lower">
         <BlogSection />
         <MomentsSection />
-        <AboutSection />
-        <SkillsSection />
-        <ProjectsSection />
-        <ContactSection />
       </div>
 
       <aside class="notice-rail" :class="{ docked }">
-        <NoticeCard />
-        <StatsCard />
-        <CalendarCard />
+        <div class="rail-item rail-notice"><NoticeCard /></div>
+        <div class="rail-item rail-stats"><StatsCard /></div>
+        <div class="rail-item rail-cal"><CalendarCard /></div>
       </aside>
     </div>
   </main>
@@ -256,24 +248,40 @@ html[data-theme="dark"] .wave-l2 { fill: rgba(255, 255, 255, 0.09); opacity: 1; 
   backdrop-filter: var(--glass-panel-blur);
   -webkit-backdrop-filter: var(--glass-panel-blur);
   padding-top: var(--panel-top);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(28px, 4vw, 48px);
+  padding-bottom: clamp(36px, 5vw, 64px);
+}
+.lower > .section {
+  padding-block: 0;
 }
 
-/* 面板内区块原本是不透明的 --bg / --bg-alt 底色，会挡住玻璃效果，这里全部清掉；
-   同时把区块自身的上边距清零（上边距已由 .lower 的 padding-top 提供），
-   这样各区块之间只剩下边距 → 页面更紧凑。 */
-.lower :deep(.section),
-.lower :deep(.section-alt) {
-  background: transparent;
-}
-.lower :deep(.section) {
-  padding-top: 0;
+@media (min-width: 1340px) {
+  /* 空列表时也给两侧卡片留出空间。 */
+  .lower { min-height: max(100vh, 900px); }
 }
 
-/* 窗口不够宽、三栏放不下时：正文恢复占满宽度，两栏回退成普通块上下排布 */
 @media (max-width: 1339px) {
+  /* 三栏收成单栏时，由 .lower-wrap 统一承载白色面板底色，避免波浪下方露出背景缝隙 */
   .lower-wrap {
     --content-inset-left: 0px;
     --content-inset-right: 0px;
+    background-color: var(--glass-panel-bg);
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--text) 7%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 26px 26px;
+    padding-top: 24px;
+    padding-bottom: 24px;
+  }
+  .lower {
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    padding-top: 28px;
+    padding-bottom: 24px;
   }
   .pc-rail,
   .pc-rail.docked,
@@ -281,8 +289,46 @@ html[data-theme="dark"] .wave-l2 { fill: rgba(255, 255, 255, 0.09); opacity: 1; 
   .notice-rail.docked {
     position: static;
     width: auto;
-    max-width: 420px;
-    margin: 40px auto 0;
+    max-width: 520px;
+    margin: 0 auto 20px;
+    padding: 0 16px;
   }
+}
+
+@media (max-width: 760px) {
+  /* 手机端排布顺序：介绍区 → 公告 → 正文内容 → 统计（日历隐藏）；全部取消独立卡片并入白色区域 */
+  .lower-wrap {
+    display: flex;
+    flex-direction: column;
+    padding-top: 10px;
+    padding-bottom: 12px;
+  }
+  .pc-rail,
+  .pc-rail.docked {
+    order: 1;
+    max-width: none;
+    width: 100%;
+    margin: 0;
+    padding: 0 16px;
+  }
+  .notice-rail,
+  .notice-rail.docked {
+    display: contents;
+  }
+  .rail-notice {
+    order: 2;
+    padding: 0 16px;
+  }
+  .lower {
+    order: 3;
+    padding-top: 20px;
+    padding-bottom: 16px;
+  }
+  .lower > .section { padding-inline: 16px; }
+  .rail-stats {
+    order: 4;
+    padding: 4px 16px 8px;
+  }
+  .rail-cal { display: none; }
 }
 </style>

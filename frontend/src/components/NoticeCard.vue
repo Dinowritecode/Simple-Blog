@@ -55,4 +55,20 @@ const { notice } = useSite()
 }
 
 .notice-empty { font-size: 13.5px; color: var(--text-dim); }
+
+/* 手机端：取消卡片外壳，直接并入下方白色区域（紧接介绍区下方） */
+@media (max-width: 760px) {
+  .notice {
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 16px 4px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .notice:hover { border-color: var(--border); box-shadow: none; }
+  .notice-title { font-size: 14.5px; margin-bottom: 8px; }
+}
 </style>

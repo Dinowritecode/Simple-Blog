@@ -303,6 +303,59 @@ func initDB(cfg DBConfig) error {
 			visitor VARCHAR(64) NOT NULL,
 			PRIMARY KEY (day, visitor)
 		)`,
+
+		// albums：相册（仅站长创建/编辑/上传，其他用户可浏览、点赞、评论）
+		`CREATE TABLE IF NOT EXISTS albums (
+			id          BIGSERIAL PRIMARY KEY,
+			title       VARCHAR(120) NOT NULL,
+			description TEXT         NOT NULL DEFAULT '',
+			cover       TEXT         NOT NULL DEFAULT '',
+			pinned      BOOLEAN      NOT NULL DEFAULT FALSE,
+			likes       INTEGER      NOT NULL DEFAULT 0,
+			created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_albums_pinned_created ON albums (pinned DESC, created_at DESC)`,
+
+		// album_photos：相册里的照片（taken_at 用于侧面时间戳与热力图统计）
+		`CREATE TABLE IF NOT EXISTS album_photos (
+			id         BIGSERIAL PRIMARY KEY,
+			album_id   BIGINT    NOT NULL,
+			url        TEXT      NOT NULL,
+			caption    TEXT      NOT NULL DEFAULT '',
+			taken_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			likes      INTEGER   NOT NULL DEFAULT 0,
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_album_photos_album_taken ON album_photos (album_id, taken_at DESC, id DESC)`,
+
+		// album_likes：相册点赞去重（访客 Cookie）
+		`CREATE TABLE IF NOT EXISTS album_likes (
+			album_id   BIGINT      NOT NULL,
+			visitor    VARCHAR(64) NOT NULL,
+			created_at TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (album_id, visitor)
+		)`,
+
+		// album_photo_likes：单张照片点赞去重（访客 Cookie）
+		`CREATE TABLE IF NOT EXISTS album_photo_likes (
+			photo_id   BIGINT      NOT NULL,
+			visitor    VARCHAR(64) NOT NULL,
+			created_at TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (photo_id, visitor)
+		)`,
+
+		// album_comments：相册评论（两级结构，复用文章/说说同一套评论组件）
+		`CREATE TABLE IF NOT EXISTS album_comments (
+			id               BIGSERIAL PRIMARY KEY,
+			album_id         BIGINT    NOT NULL,
+			user_id          BIGINT    NOT NULL,
+			parent_id        BIGINT,
+			reply_to_user_id BIGINT,
+			content          TEXT      NOT NULL,
+			created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_album_comments ON album_comments (album_id, created_at)`,
 	}
 	for _, stmt := range schema {
 		if _, err := q.Exec(stmt); err != nil {

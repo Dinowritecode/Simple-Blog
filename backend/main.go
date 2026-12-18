@@ -183,6 +183,13 @@ func main() {
 		api.POST("/moments/:id/view", handleViewMoment)            // 记录浏览（同访客只计一次）
 		api.GET("/moments/:id/comments", handleListMomentComments) // 评论列表（公开）
 
+		// 【相册】公开浏览 + 访客点赞 + 评论列表（创建/上传仅限站长）
+		api.GET("/albums", handleListAlbums)                          // 置顶相册预览 + 其他相册列表
+		api.GET("/albums/:id", handleGetAlbum)                        // 完整相册 + 全部照片 + 活跃度热力图
+		api.POST("/albums/:id/like", handleLikeAlbum)                 // 点赞相册 / 取消
+		api.POST("/albums/photos/:photoId/like", handleLikeAlbumPhoto) // 点赞单张照片 / 取消
+		api.GET("/albums/:id/comments", handleListAlbumComments)      // 相册评论列表（公开）
+
 		// 【个人主页】公开：点任意头像 / 昵称都能看（只含公开字段，不含邮箱）
 		api.GET("/users/:id/profile", handleGetUserProfile)
 
@@ -205,6 +212,7 @@ func main() {
 		}
 		api.POST("/posts/:slug/comments", authMiddleware(), handleCreateComment)       // 文章评论 / 回复
 		api.POST("/moments/:id/comments", authMiddleware(), handleCreateMomentComment) // 说说评论 / 回复
+		api.POST("/albums/:id/comments", authMiddleware(), handleCreateAlbumComment)   // 相册评论 / 回复
 
 		// 【桃信】SSE 实时事件流：刻意注册在「公开组」，因为它自带鉴权（events.go 的 sseAuthUser）。
 		// 原因：EventSource 不能自定义请求头，token 只能走 ?token=xxx；
@@ -248,6 +256,13 @@ func main() {
 
 			admin.GET("/users", handleAdminListUsers)         // 用户管理
 			admin.DELETE("/users/:id", handleAdminDeleteUser) // 删除用户
+
+			// 相册管理：仅站长可创建/编辑/置顶/删除相册及上传/删除照片
+			admin.POST("/albums", handleAdminCreateAlbum)                     // 创建相册
+			admin.PUT("/albums/:id", handleAdminUpdateAlbum)                  // 更新/置顶相册
+			admin.DELETE("/albums/:id", handleAdminDeleteAlbum)               // 删除相册
+			admin.POST("/albums/:id/photos", handleAdminAddAlbumPhotos)       // 往相册上传照片记录
+			admin.DELETE("/albums/photos/:photoId", handleAdminDeleteAlbumPhoto) // 删除单张照片
 
 			admin.PUT("/settings/notice", handleAdminUpdateNotice)     // 页面管理：首页公告
 			admin.PUT("/settings/pagesize", handleAdminUpdatePageSize) // 页面管理：列表每页条数

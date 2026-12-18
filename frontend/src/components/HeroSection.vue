@@ -120,7 +120,7 @@ const isDay = computed(() => {
           <span class="cta-arrow" aria-hidden="true">↓</span>
         </a>
         <span class="hero-cta-note">RUST / GO / SYSTEMS</span>
-        <a class="hero-ghost" href="#projects">看看项目</a>
+        <router-link class="hero-ghost" to="/#moments">看说说</router-link>
       </div>
     </div>
 
@@ -490,18 +490,33 @@ const isDay = computed(() => {
 /* 底部的滚动提示已删：白色区域上提之后它正好落在波浪交界上，反而碍事 */
 
 @media (max-width: 760px) {
-  /* 手机上首屏更矮一点，内容依旧靠左下；底部同样要给波浪留位置 */
+  /* 手机端首屏：头像、昵称、打字角色、简介、按钮整体居中展示 */
   .hero {
     min-height: calc(100svh - 20px);
-    padding: calc(var(--nav-h) + 24px) 0 112px;
+    padding: calc(var(--nav-h) + 28px) 0 108px;
+    justify-content: center;
+    text-align: center;
   }
-  .hero-inner { padding: 0 20px; }
-  .hero-title-row { gap: 12px; margin-bottom: 10px; }
-  .avatar { width: 56px; height: 56px; }
-  .hero-desc { font-size: 15px; max-width: 100%; }
+  .hero-inner {
+    padding: 0 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .hero-title-row {
+    flex-direction: column;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .avatar { width: 72px; height: 72px; }
+  .hero-name { font-size: clamp(2.1rem, 8.5vw, 2.8rem); }
+  .hero-role { margin-bottom: 10px; }
+  .hero-desc { font-size: 14.5px; max-width: 340px; margin: 0 auto 20px; }
+  .hero-actions { justify-content: center; gap: 12px; }
   /* 窄屏放不下右侧卷号块，隐藏 */
   .hero-aside { display: none; }
-  .hero-cta { padding: 11px 20px; }
+  .hero-cta { padding: 11px 22px; }
   .hero-cta-note { display: none; }
 }
 </style>
