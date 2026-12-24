@@ -6,27 +6,31 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../../api'
 import { useAuth } from '../../composables/useAuth'
-import { useUi } from '../../composables/useUi'
 import { useToast } from '../../composables/useToast'
 import { useMessenger } from '../../composables/useMessenger'
 import { useSite } from '../../composables/useSite'
 import logoUrl from '../../others/icon.svg'
-import ChangePasswordModal from './ChangePasswordModal.vue'
-import ProfileModal from './ProfileModal.vue'
 
 const router = useRouter()
 const { user, displayName, avatarUrl, isAdmin, logout } = useAuth()
 // 等级进度：每级 50 经验，满级 10（与后端 level.go 保持一致）
-const levelPercent = computed(() => {
-  const pts = Number(user.value?.points || 0)
-  if ((user.value?.level || 1) >= 10) return 100
-  return Math.min(100, ((pts % 50) / 50) * 100)
+const MAX_LEVEL = 10
+const POINTS_PER_LEVEL = 50
+const userLevel = computed(() => Math.max(1, Number(user.value?.level || 1)))
+const userPoints = computed(() => Math.max(0, Number(user.value?.points || 0)))
+const isMaxLevel = computed(() => userLevel.value >= MAX_LEVEL)
+const toNextLevel = computed(() => {
+  if (isMaxLevel.value) return 0
+  return Math.max(0, userLevel.value * POINTS_PER_LEVEL - userPoints.value)
 })
-const { ui, openProfileEditor } = useUi()
+const levelPercent = computed(() => {
+  if (isMaxLevel.value) return 100
+  return Math.min(100, ((userPoints.value % POINTS_PER_LEVEL) / POINTS_PER_LEVEL) * 100)
+})
 const { toast } = useToast()
 // Momo Talk：消息按钮的红点（私信 + 好友申请）与小窗开关
-const { totalUnread, chatUnread, friendRequestCount, refreshUnread, open: openMessenger } = useMessenger()
-// 功能开关：后台可以整个关掉 Momo Talk（关掉后导航栏按钮与菜单项都不渲染）
+const { totalUnread, refreshUnread, open: openMessenger } = useMessenger()
+// 功能开关：后台可以整个关掉 Momo Talk（关掉后导航栏按钮不渲染）
 const { momoTalkEnabled } = useSite()
 
 // ---------- 头像悬停菜单 ----------
@@ -35,12 +39,20 @@ let menuTimer = null
 function enterMenu() { clearTimeout(menuTimer); menuOpen.value = true }
 function leaveMenu() { menuTimer = setTimeout(() => (menuOpen.value = false), 160) }
 
-const passOpen = ref(false)
-
 // 头像点击 → 自己的个人主页（悬停仍然展开菜单，两件事互不冲突）
 function goProfile() {
   menuOpen.value = false
   if (user.value && user.value.id) router.push(`/u/${user.value.id}`)
+}
+
+function goSettings() {
+  menuOpen.value = false
+  router.push('/settings')
+}
+
+function goAdmin() {
+  menuOpen.value = false
+  router.push('/admin')
 }
 
 function doLogout() {
@@ -168,67 +180,53 @@ onBeforeUnmount(() => {
       <transition name="pop">
         <div v-if="menuOpen" class="panel me-panel" @mouseenter="enterMenu" @mouseleave="leaveMenu">
           <div class="me-head">
-            <span class="avatar" style="--avatar-size: 40px">
-              <img v-if="avatarUrl" :src="avatarUrl" alt="" />
-              <span v-else class="avatar-letter">{{ (displayName || '?')[0] }}</span>
-            </span>
-            <span class="me-id">
-              <span class="me-name">{{ displayName }}<i v-if="isAdmin" class="badge-admin">站长</i></span>
-              <span class="me-email">{{ user?.email }}</span>
-              <span class="me-uid" v-if="momoTalkEnabled">
-                Momo Talk ID：{{ user?.userId || '——' }}
-                <em v-if="totalUnread > 0" class="me-uid-dot">{{ totalUnread }}</em>
+            <div class="me-top">
+              <span class="avatar me-head-avatar" style="--avatar-size: 58px">
+                <img v-if="avatarUrl" :src="avatarUrl" alt="" />
+                <span v-else class="avatar-letter">{{ (displayName || '?')[0] }}</span>
               </span>
-              <!-- 等级 / 经验：每日登录自动 +10 经验 -->
-              <span class="me-level">
-                <span class="lv">Lv.{{ user?.level || 1 }}</span>
-                <span class="bar" :title="`${user?.points || 0} 经验`"><i :style="{ width: levelPercent + '%' }"></i></span>
+              <span class="me-id">
+                <span class="me-name">{{ displayName }}<i v-if="isAdmin" class="badge-admin">站长</i></span>
+                <span class="me-email">{{ user?.email }}</span>
+                <span class="me-uid">ID：{{ user?.userId || '——' }}</span>
               </span>
-            </span>
+            </div>
+
+            <!-- 等级 / 经验：居中略微放大，显示当前经验值与距下一级差值 -->
+            <div class="me-exp">
+              <div class="me-exp-top">
+                <span class="lv">Lv.{{ userLevel }}</span>
+                <span class="exp-val">当前 {{ userPoints }} EXP</span>
+                <span class="exp-next">{{ isMaxLevel ? '已满级' : `距下级还差 ${toNextLevel}` }}</span>
+              </div>
+              <div class="me-exp-bar" :title="`当前 ${userPoints} 经验${isMaxLevel ? '（已满级）' : `，距下一级还差 ${toNextLevel}`}`">
+                <i :style="{ width: levelPercent + '%' }"></i>
+              </div>
+            </div>
           </div>
+
           <div class="menu-list">
             <button class="menu-item" @click="goProfile">
-              <span>🏠</span> 我的主页
+              <span class="menu-ico ico-home" aria-hidden="true"></span>
+              <span class="menu-label">我的主页</span>
             </button>
-            <button v-if="momoTalkEnabled" class="menu-item" @click="menuOpen = false; openMessenger()">
-              <span>💗</span> Momo Talk 私信
-              <em v-if="chatUnread > 0" class="menu-badge">{{ chatUnread }}</em>
+            <button class="menu-item" @click="goSettings">
+              <span class="menu-ico ico-config" aria-hidden="true"></span>
+              <span class="menu-label">用户设置</span>
             </button>
-            <button v-if="momoTalkEnabled" class="menu-item" @click="menuOpen = false; openMessenger({ tab: 'friends' })">
-              <span>👥</span> 新的朋友
-              <em v-if="friendRequestCount > 0" class="menu-badge">{{ friendRequestCount }}</em>
+            <button v-if="isAdmin" class="menu-item" @click="goAdmin">
+              <span class="menu-ico ico-dashboard" aria-hidden="true"></span>
+              <span class="menu-label">后台管理</span>
             </button>
-            <button class="menu-item" @click="menuOpen = false; openProfileEditor()">
-              <span>👤</span> 个人资料（昵称 / 头像）
-            </button>
-            <button class="menu-item" @click="menuOpen = false; passOpen = true">
-              <span>🔑</span> 修改密码
-            </button>
-            <!-- 站长快捷管理（外来注册用户 / 评论都在这里管理） -->
-            <template v-if="isAdmin">
-              <div class="menu-divider">站长管理</div>
-              <button class="menu-item" @click="menuOpen = false; router.push('/admin')">
-                <span>📋</span> 文章管理
-              </button>
-              <button class="menu-item" @click="menuOpen = false; router.push('/admin/comments')">
-                <span>💬</span> 评论管理
-              </button>
-              <button class="menu-item" @click="menuOpen = false; router.push('/admin/users')">
-                <span>👥</span> 用户管理
-              </button>
-            </template>
-            <div class="menu-divider"></div>
-            <button class="menu-item danger" @click="doLogout">
-              <span>↪️</span> 退出登录
+            <div class="menu-sep"></div>
+            <button class="menu-item logout-item" @click="doLogout">
+              <span class="menu-ico ico-logout" aria-hidden="true"></span>
+              <span class="menu-label">退出登录</span>
             </button>
           </div>
         </div>
       </transition>
     </div>
-
-    <!-- 弹窗 -->
-    <ChangePasswordModal :open="passOpen" @close="passOpen = false" />
-    <ProfileModal :open="ui.profileOpen" @close="ui.profileOpen = false" />
   </div>
 </template>
 
@@ -331,58 +329,110 @@ onBeforeUnmount(() => {
 .notif-time { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); }
 
 /* 我的菜单 */
-.me-panel { width: 260px; }
+.me-panel { width: 280px; }
 .me-head {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 12px;
-  padding: 14px;
+  padding: 16px 16px 14px;
   border-bottom: 1px solid var(--border);
 }
-.me-id { display: flex; flex-direction: column; min-width: 0; }
-.me-level { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 11px; color: var(--text-dim); }
-.me-level .lv { color: var(--accent); font-weight: 700; }
-.me-level .bar { flex: 1; max-width: 92px; height: 4px; border-radius: 2px; background: var(--bg-alt); overflow: hidden; }
-.me-level .bar i { display: block; height: 100%; background: var(--accent); transition: width 0.4s ease; }
-.me-name { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.me-email { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 桃信 9 位 ID（别人靠它搜到你） */
-.me-uid {
+.me-top {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-top: 2px;
+  gap: 14px;
+  min-width: 0;
+}
+.me-head-avatar {
+  flex-shrink: 0;
+  border: 2px solid var(--border);
+}
+.me-id {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.me-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.me-email {
+  font-size: 12px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.me-uid {
   font-family: var(--font-mono);
   font-size: 11.5px;
-  color: #ff7fa8;
+  color: var(--text-dim);
+  letter-spacing: 0.2px;
 }
-.me-uid-dot {
-  font-style: normal;
-  background: #e5484d;
-  color: #fff;
-  border-radius: 999px;
-  padding: 0 5px;
-  font-size: 10px;
-  line-height: 14px;
+
+/* 居中略微放大的经验条 */
+.me-exp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding-top: 2px;
 }
-/* 菜单项右侧的小计数（桃信未读 / 好友申请） */
-.menu-badge {
-  margin-left: auto;
-  font-style: normal;
-  background: #e5484d;
-  color: #fff;
-  border-radius: 999px;
-  padding: 0 6px;
-  font-size: 10.5px;
-  line-height: 15px;
+.me-exp-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  text-align: center;
+}
+.me-exp-top .lv {
   font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--accent-ink);
 }
-.menu-list { padding: 6px; display: flex; flex-direction: column; }
-.menu-divider {
-  margin: 6px 10px 4px;
+.me-exp-top .exp-val {
+  font-family: var(--font-mono);
+  color: var(--text);
+  font-weight: 600;
+}
+.me-exp-top .exp-next {
   font-size: 11px;
   color: var(--text-dim);
-  letter-spacing: 0.5px;
+}
+.me-exp-bar {
+  width: 92%;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  overflow: hidden;
+}
+.me-exp-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
+.menu-list { padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.menu-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 5px 8px;
 }
 .menu-item {
   display: flex;
@@ -391,16 +441,51 @@ onBeforeUnmount(() => {
   width: 100%;
   border: none;
   background: none;
-  padding: 9px 10px;
+  padding: 9px 11px;
   border-radius: 8px;
+  font-family: inherit;
   font-size: 13.5px;
+  line-height: 1.3;
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .menu-item:hover { background: var(--bg-alt); }
-.menu-item span { width: 18px; text-align: center; }
-.menu-item.danger { color: #e5484d; }
-.me-panel { width: 260px; }
+.menu-ico {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  display: block;
+  background-color: currentColor;
+  opacity: 0.78;
+  transition: opacity 0.15s ease;
+}
+.menu-label {
+  display: inline-block;
+  line-height: 1;
+  transform: translateY(1.5px);
+}
+.ico-home {
+  -webkit-mask: url('../../others/home.svg') center / contain no-repeat;
+  mask: url('../../others/home.svg') center / contain no-repeat;
+}
+.ico-config {
+  -webkit-mask: url('../../others/config.svg') center / contain no-repeat;
+  mask: url('../../others/config.svg') center / contain no-repeat;
+}
+.ico-dashboard {
+  -webkit-mask: url('../../others/dashboard-one.svg') center / contain no-repeat;
+  mask: url('../../others/dashboard-one.svg') center / contain no-repeat;
+}
+.ico-logout {
+  -webkit-mask: url('../../others/logout.svg') center / contain no-repeat;
+  mask: url('../../others/logout.svg') center / contain no-repeat;
+}
+.menu-item:hover .menu-ico { opacity: 1; }
+.menu-item.logout-item { color: var(--text); }
+.menu-item.logout-item:hover {
+  color: #e5484d;
+  background: rgba(229, 72, 77, 0.08);
+}
 </style>

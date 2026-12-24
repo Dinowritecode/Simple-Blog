@@ -18,8 +18,8 @@ import (
 // 由环境变量 UPLOAD_DIR 指定，默认是 backend 目录下的 uploads。
 var uploadDir string
 
-// serverStart 本次进程的启动时间。
-// 前端个人名片里的「本站已连续运行 …」用它计算：服务一重启就归零，是真正的 uptime。
+// serverStart 站点持久化起始运行时间（数据库初始化后由 initSiteStartedAt() 载入，
+// 存于 settings.site_started_at，容器更新替换或服务重启不再归零）。
 var serverStart = time.Now()
 
 // Runtime config as package-level vars (read by console.go commands like info / changepass).
@@ -76,6 +76,8 @@ func main() {
 	if err := initDB(dbCfg); err != nil {
 		log.Fatalf("初始化数据库失败: %v", err)
 	}
+	// 加载（或首次持久化）站点起始运行时间，避免容器替换重启导致连续运行时长归零
+	initSiteStartedAt()
 
 	// ---------- ②.1 聊天存储层（同为 PostgreSQL，消息表按月分区） ----------
 	initChatStore()
@@ -185,7 +187,8 @@ func main() {
 
 		// 【相册】公开浏览 + 访客点赞 + 评论列表（创建/上传仅限站长）
 		api.GET("/albums", handleListAlbums)                                 // 相册列表
-		api.GET("/albums/timeline", handleListAlbumTimeline)                 // 跨相册日期主轴照片组流（分页）
+		api.GET("/albums/calendar", handleGetAlbumCalendar)                  // 相册时间轴日历索引（按天聚合照片数）
+		api.GET("/albums/timeline", handleListAlbumTimeline)                 // 跨相册日期主轴照片组流（支持按日期跳转与双向窗口分页）
 		api.POST("/albums/batches/:batchId/like", handleLikeAlbumBatch)      // 点赞照片组 / 取消
 		api.GET("/albums/batches/:batchId/comments", handleListBatchComments) // 照片组评论列表（公开）
 		api.POST("/albums/photos/:photoId/like", handleLikeAlbumPhoto)       // 点赞单张照片 / 取消
@@ -200,9 +203,10 @@ func main() {
 		user := api.Group("/user", authMiddleware())
 		{
 			user.GET("/me", handleMe)                                     // 当前用户信息
-			user.PUT("/profile", handleUpdateProfile)                     // 修改昵称
+			user.PUT("/profile", handleUpdateProfile)                     // 修改昵称与个人资料
 			user.PUT("/password", handleChangePassword)                   // 修改密码（需原密码）
 			user.POST("/avatar", handleUploadAvatar)                      // 上传头像（≤5MB）
+			user.DELETE("/account", handleDeleteMyAccount)                // 注销当前账户（需当前密码确认）
 			user.GET("/notifications", handleNotifications)               // 回复通知列表
 			user.POST("/notifications/read", handleMarkNotificationsRead) // 标记已读
 			user.GET("/checkin", handleCheckinStatus)                     // 等级系统：签到状态 / 等级进度 / 本月日历

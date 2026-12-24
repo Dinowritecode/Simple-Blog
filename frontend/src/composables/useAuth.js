@@ -11,6 +11,7 @@
 
 import { computed, ref } from 'vue'
 import { api } from '../api'
+import { cleanName } from '../utils/splitName'
 
 function loadUser() {
   try {
@@ -73,11 +74,11 @@ export function useAuth() {
     localStorage.setItem('user', JSON.stringify(user.value))
   }
 
-  // 展示名：昵称 → 邮箱前缀 → 兜底
+  // 展示名：昵称（去掉用于蓝白分色的 | 分隔符）→ 邮箱前缀 → 兜底
   const displayName = computed(() => {
     const u = user.value
     if (!u) return ''
-    if (u.nickname) return u.nickname
+    if (u.nickname) return cleanName(u.nickname)
     if (u.email) return u.email.split('@')[0]
     return u.username || '用户'
   })

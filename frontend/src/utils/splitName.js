@@ -24,8 +24,13 @@ export function splitName(raw) {
   return { pre: '', main: text }
 }
 
+// 去掉用于分色的 | 分隔符，返回用于纯文本展示的昵称
+export function cleanName(raw) {
+  return String(raw || '').replace(/\|/g, '')
+}
+
 // 单字头像用的首字（中文取一个字，英文取大写首字母）
 export function firstLetter(raw) {
-  const t = String(raw || '').trim()
+  const t = cleanName(raw).trim()
   return (t.charAt(0) || '?').toUpperCase()
 }

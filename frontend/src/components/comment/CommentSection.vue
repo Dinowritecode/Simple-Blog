@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '../../api'
 import { useAuth } from '../../composables/useAuth'
 import { useToast } from '../../composables/useToast'
+import { cleanName } from '../../utils/splitName'
 import { useMessenger } from '../../composables/useMessenger'
 import { useSite } from '../../composables/useSite'
 import LevelHeart from '../messenger/LevelHeart.vue'
@@ -76,7 +77,7 @@ onMounted(load)
 
 function startReply(c) {
   if (!isLoggedIn.value) return goLogin()
-  replying.value = { id: c.id, name: c.author?.nickname || '用户' }
+  replying.value = { id: c.id, name: cleanName(c.author?.nickname) || '用户' }
 }
 function cancelReply() { replying.value = null }
 
@@ -196,20 +197,20 @@ async function submit() {
     <!-- 评论列表（顶级 + 回复） -->
     <div v-else class="comment-list">
       <div v-for="root in items" :key="root.id" class="comment-item" :id="'comment-' + root.id">
-        <router-link v-if="root.author.id" class="avatar" style="--avatar-size: 38px" :to="`/u/${root.author.id}`" :title="`看 ${root.author.nickname || 'TA'} 的主页`">
+        <router-link v-if="root.author.id" class="avatar" style="--avatar-size: 38px" :to="`/u/${root.author.id}`" :title="`看 ${cleanName(root.author.nickname) || 'TA'} 的主页`">
           <img v-if="root.author.avatar" :src="root.author.avatar" alt="" />
-          <span v-else class="avatar-letter">{{ (root.author.nickname || '?')[0] }}</span>
+          <span v-else class="avatar-letter">{{ (cleanName(root.author.nickname) || '?')[0] }}</span>
         </router-link>
         <span v-else class="avatar">
           <img v-if="root.author.avatar" :src="root.author.avatar" alt="" />
-          <span v-else class="avatar-letter">{{ (root.author.nickname || '?')[0] }}</span>
+          <span v-else class="avatar-letter">{{ (cleanName(root.author.nickname) || '?')[0] }}</span>
         </span>
         <div class="comment-body">
           <div class="comment-meta">
-            <router-link v-if="root.author.id" class="comment-author" :to="`/u/${root.author.id}`">{{ root.author.nickname || '用户' }}
+            <router-link v-if="root.author.id" class="comment-author" :to="`/u/${root.author.id}`">{{ cleanName(root.author.nickname) || '用户' }}
               <i v-if="root.author.role === 'admin'" class="badge-admin">站长</i>
             </router-link>
-            <span v-else class="comment-author">{{ root.author.nickname || '用户' }}
+            <span v-else class="comment-author">{{ cleanName(root.author.nickname) || '用户' }}
               <i v-if="root.author.role === 'admin'" class="badge-admin">站长</i>
             </span>
             <LevelHeart :level="root.author.level || 1" :size="18" />
@@ -228,27 +229,27 @@ async function submit() {
           <!-- 回复列表 -->
           <div v-if="root.replies && root.replies.length" class="reply-list">
             <div v-for="r in root.replies" :key="r.id" class="comment-item reply-item" :id="'comment-' + r.id">
-              <router-link v-if="r.author.id" class="avatar" style="--avatar-size: 30px" :to="`/u/${r.author.id}`" :title="`看 ${r.author.nickname || 'TA'} 的主页`">
+              <router-link v-if="r.author.id" class="avatar" style="--avatar-size: 30px" :to="`/u/${r.author.id}`" :title="`看 ${cleanName(r.author.nickname) || 'TA'} 的主页`">
                 <img v-if="r.author.avatar" :src="r.author.avatar" alt="" />
-                <span v-else class="avatar-letter">{{ (r.author.nickname || '?')[0] }}</span>
+                <span v-else class="avatar-letter">{{ (cleanName(r.author.nickname) || '?')[0] }}</span>
               </router-link>
               <span v-else class="avatar" style="--avatar-size: 30px">
                 <img v-if="r.author.avatar" :src="r.author.avatar" alt="" />
-                <span v-else class="avatar-letter">{{ (r.author.nickname || '?')[0] }}</span>
+                <span v-else class="avatar-letter">{{ (cleanName(r.author.nickname) || '?')[0] }}</span>
               </span>
               <div class="comment-body">
                 <div class="comment-meta">
-                  <router-link v-if="r.author.id" class="comment-author" :to="`/u/${r.author.id}`">{{ r.author.nickname || '用户' }}
+                  <router-link v-if="r.author.id" class="comment-author" :to="`/u/${r.author.id}`">{{ cleanName(r.author.nickname) || '用户' }}
                     <i v-if="r.author.role === 'admin'" class="badge-admin">站长</i>
                   </router-link>
-                  <span v-else class="comment-author">{{ r.author.nickname || '用户' }}
+                  <span v-else class="comment-author">{{ cleanName(r.author.nickname) || '用户' }}
                     <i v-if="r.author.role === 'admin'" class="badge-admin">站长</i>
                   </span>
                   <LevelHeart :level="r.author.level || 1" :size="16" />
                   <span class="comment-time">{{ formatDateTime(r.createdAt) }}</span>
                 </div>
                 <p class="comment-content">
-                  <span v-if="r.replyTo" class="reply-at">@{{ r.replyTo.nickname || '用户' }}</span>
+                  <span v-if="r.replyTo" class="reply-at">@{{ cleanName(r.replyTo.nickname) || '用户' }}</span>
                   {{ r.content }}
                 </p>
                 <div class="comment-ops">

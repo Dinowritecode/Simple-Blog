@@ -15,20 +15,89 @@ package main
 // ============================================================
 
 import (
+	"database/sql"
 	"net"
 	"net/http"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-// 进程启动时间：main 包初始化时就记下来
-var processStartedAt = time.Now()
+// siteStartedAt 站点持久化的起始运行时间（存于 settings.site_started_at）。
+// 容器更新替换或进程重启时从数据库读回，不再归零；默认初始化为当前时刻，
+// 数据库初始化完成后由 initSiteStartedAt() 加载/写入真实值。
+var siteStartedAt = time.Now()
 
-const settingAdminMemo = "admin_memo"
+const (
+	settingAdminMemo     = "admin_memo"
+	settingSiteStartedAt = "site_started_at"
+)
+
+// initSiteStartedAt 从 PostgreSQL settings 表加载持久化启动时间；
+// 首次升级/部署时若尚未记录，则依次尝试：
+//   1. 环境变量 SITE_STARTED_AT（支持毫秒时间戳、RFC3339 或 YYYY-MM-DD[ HH:MM:SS]）
+//   2. 库中最早的用户创建时间（升级老站点时保留真实建站时长）
+//   3. 当前时间 time.Now()
+// 随后落库（ON CONFLICT DO NOTHING），之后容器更新替换重启均保持连续不归零。
+func initSiteStartedAt() {
+	if raw := strings.TrimSpace(getSetting(settingSiteStartedAt)); raw != "" {
+		if t, ok := parseStartedAt(raw); ok {
+			siteStartedAt = t
+			serverStart = t
+			return
+		}
+	}
+
+	chosen := time.Now()
+	if env := strings.TrimSpace(os.Getenv("SITE_STARTED_AT")); env != "" {
+		if t, ok := parseStartedAt(env); ok {
+			chosen = t
+		}
+	} else {
+		var earliest sql.NullTime
+		if err := q.QueryRow(`SELECT MIN(created_at) FROM users`).Scan(&earliest); err == nil && earliest.Valid && !earliest.Time.IsZero() {
+			chosen = earliest.Time
+		}
+	}
+
+	_, _ = q.Exec(
+		`INSERT INTO settings ("key", value) VALUES (?, ?) ON CONFLICT ("key") DO NOTHING`,
+		settingSiteStartedAt, strconv.FormatInt(chosen.UnixMilli(), 10),
+	)
+	// 再读一次，避免多实例并发初始化时各自内存值不一致
+	if raw := strings.TrimSpace(getSetting(settingSiteStartedAt)); raw != "" {
+		if t, ok := parseStartedAt(raw); ok {
+			chosen = t
+		}
+	}
+	siteStartedAt = chosen
+	serverStart = chosen
+}
+
+func parseStartedAt(raw string) (time.Time, bool) {
+	if ms, err := strconv.ParseInt(raw, 10, 64); err == nil && ms > 0 {
+		// 兼容秒级（10 位）与毫秒级（13 位）时间戳
+		if ms < 1_000_000_000_000 {
+			return time.Unix(ms, 0), true
+		}
+		return time.UnixMilli(ms), true
+	}
+	layouts := []string{
+		time.RFC3339,
+		"2006-01-02 15:04:05",
+		"2006-01-02",
+	}
+	for _, layout := range layouts {
+		if t, err := time.ParseInLocation(layout, raw, time.Local); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
 
 // siteName 站点名称：优先后台设置，其次首屏昵称，最后兜底
 func siteName() string {
@@ -132,13 +201,16 @@ func itoa(n int) string {
 
 // handleAdminSiteInfo 网站简略信息 + 备忘录。GET /api/admin/site-info
 func handleAdminSiteInfo(c *gin.Context) {
-	up := time.Since(processStartedAt)
+	up := time.Since(siteStartedAt)
+	if up < 0 {
+		up = 0
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"name":         siteName(),
 		"version":      appVersion(),
 		"os":           osInfo(),
 		"ip":           localIP(),
-		"startedAt":    processStartedAt.Format("2006-01-02 15:04:05"),
+		"startedAt":    siteStartedAt.Format("2006-01-02 15:04:05"),
 		"uptime":       humanUptime(up),
 		"uptimeSec":    int64(up.Seconds()),
 		"memo":         getSetting(settingAdminMemo),

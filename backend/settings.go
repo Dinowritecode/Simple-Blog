@@ -217,7 +217,7 @@ func handleGetPublicSettings(c *gin.Context) {
 	for k := range settingsPublicKeys {
 		out[publicKeyJSON(k)] = getSetting(k)
 	}
-	// 本次进程启动时间（不落库，重启即刷新）
+	// 站点持久化起始运行时间（存于 settings.site_started_at，重启/替换容器不归零）
 	out["startedAt"] = serverStart.UnixMilli()
 	// 文章列表每页条数（数字类型，前端直接用来分页）
 	out["pageSize"] = getPageSize()

@@ -17,7 +17,8 @@ import { api } from '../api'
 import { useAuth } from '../composables/useAuth'
 import { useSite } from '../composables/useSite'
 import { useToast } from '../composables/useToast'
-import { openImageViewer } from '../composables/useImageViewer'
+import MomentFeed from '../components/MomentFeed.vue'
+import { cleanName } from '../utils/splitName'
 import photoUrl from '../others/photo.jpg'
 
 const route = useRoute()
@@ -49,16 +50,6 @@ function fmtDate(s) {
   if (!s) return ''
   const d = new Date(s)
   return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月加入`
-}
-
-function timeAgo(s) {
-  if (!s) return ''
-  const t = new Date(s)
-  const diff = Date.now() - t
-  if (diff < 60 * 1000) return '刚刚'
-  if (diff < 3600 * 1000) return `${Math.floor(diff / 60000)} 分钟前`
-  if (diff < 86400 * 1000) return `${Math.floor(diff / 3600000)} 小时前`
-  return `${t.getMonth() + 1} 月 ${t.getDate()} 日`
 }
 
 async function load() {
@@ -165,13 +156,6 @@ function openMoments() {
   router.push({ path: '/moments', hash: moments.value.length ? `#m-${moments.value[0].id}` : undefined })
 }
 
-function openMoment(m) {
-  router.push(`/moments/${m.id}`)
-}
-function viewMomentImage(m, i) {
-  openImageViewer(m.images || [], i)
-}
-
 function avatarOf(u) {
   return u?.avatar || (u?.id === 1 ? photoUrl : '')
 }
@@ -198,11 +182,11 @@ function avatarOf(u) {
         <div class="cover-info">
           <span class="cover-avatar">
             <img v-if="avatarOf(profile)" :src="avatarOf(profile)" alt="" />
-            <span v-else class="avatar-letter">{{ (profile.nickname || '?')[0] }}</span>
+            <span v-else class="avatar-letter">{{ (cleanName(profile.nickname) || '?')[0] }}</span>
           </span>
           <div class="cover-text">
             <h1 class="cover-name">
-              {{ profile.nickname }}
+              {{ cleanName(profile.nickname) }}
               <i v-if="profile.role === 'admin'" class="badge-admin">站长</i>
               <i v-if="isMe" class="cover-me">这是你</i>
             </h1>
@@ -233,18 +217,20 @@ function avatarOf(u) {
               <span class="heat-sub">最近 53 周 · 说说 / 评论</span>
             </div>
             <div class="heat-scroll">
-              <div class="heat-months">
-                <span v-for="(m, i) in heatMonths" :key="i" class="heat-month">{{ m }}</span>
-              </div>
-              <div class="heat-grid">
-                <div v-for="(week, wi) in heatWeeks" :key="wi" class="heat-col">
-                  <span
-                    v-for="(d, di) in week"
-                    :key="di"
-                    class="heat-cell"
-                    :class="d ? 'lv' + heatLevel(d.count) : 'empty'"
-                    :title="d ? `${d.date}　${d.count} 次` : ''"
-                  ></span>
+              <div class="heat-inner">
+                <div class="heat-months">
+                  <span v-for="(m, i) in heatMonths" :key="i" class="heat-month">{{ m }}</span>
+                </div>
+                <div class="heat-grid">
+                  <div v-for="(week, wi) in heatWeeks" :key="wi" class="heat-col">
+                    <span
+                      v-for="(d, di) in week"
+                      :key="di"
+                      class="heat-cell"
+                      :class="d ? 'lv' + heatLevel(d.count) : 'empty'"
+                      :title="d ? `${d.date}　${d.count} 次` : ''"
+                    ></span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -260,7 +246,7 @@ function avatarOf(u) {
           </div>
         </section>
 
-        <!-- ③ 说说 -->
+        <!-- ③ 说说（与首页近期说说样式一致） -->
         <div class="profile-sec-head">
           <h2 class="profile-sec-title"><span class="title-bar"></span> {{ isMe ? '我的说说' : 'TA 的说说' }}</h2>
           <button v-if="moments.length" class="profile-more" @click="openMoments">去说说页 →</button>
@@ -268,37 +254,8 @@ function avatarOf(u) {
 
         <div v-if="!moments.length" class="profile-state">还没有发过说说。</div>
 
-        <div v-else class="profile-moments">
-          <article
-            v-for="m in moments"
-            :key="m.id"
-            class="pm"
-            role="link"
-            tabindex="0"
-            @click="openMoment(m)"
-            @keydown.enter="openMoment(m)"
-          >
-            <div class="pm-head">
-              <b>{{ timeAgo(m.createdAt) }}</b>
-              <span class="pm-stats">
-                <span>{{ m.views }} 浏览</span>
-                <span>{{ m.likes }} 赞</span>
-                <span>{{ m.comments }} 评论</span>
-              </span>
-            </div>
-            <p v-if="m.content" class="pm-text">{{ m.content }}</p>
-            <div v-if="m.images && m.images.length" class="pm-media">
-              <img
-                v-for="(src, i) in m.images.slice(0, 3)"
-                :key="i"
-                :src="src"
-                alt=""
-                loading="lazy"
-                @click.stop="viewMomentImage(m, i)"
-              />
-              <span v-if="m.images.length > 3" class="pm-media-more">+{{ m.images.length - 3 }}</span>
-            </div>
-          </article>
+        <div v-else class="profile-moments-home">
+          <MomentFeed :items="moments" preview />
         </div>
       </div>
     </template>
@@ -487,17 +444,35 @@ function avatarOf(u) {
 .panel-stat b { font-size: 1.15rem; font-family: var(--font-mono); color: var(--text); }
 .panel-stat span { font-size: 12px; color: var(--text-dim); }
 
-.heat { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 14px; }
+.heat {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
 .heat-head {
   display: flex;
   align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+  text-align: center;
 }
 .heat-title { font-size: 13.5px; font-weight: 700; color: var(--text); }
 .heat-sub { font-size: 11.5px; color: var(--text-dim); }
 
-.heat-scroll { overflow-x: auto; padding-bottom: 4px; }
+.heat-scroll {
+  width: 100%;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.heat-inner {
+  width: max-content;
+  margin: 0 auto;
+}
 .heat-months {
   display: flex;
   gap: 3px;
@@ -532,14 +507,14 @@ function avatarOf(u) {
 .heat-legend {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 4px;
-  margin-top: 8px;
+  margin-top: 10px;
   font-size: 11px;
   color: var(--text-dim);
 }
 
-/* ---------- ③ 说说 ---------- */
+/* ---------- ③ 说说（与首页近期说说保持一致） ---------- */
 .profile-sec-head {
   display: flex;
   align-items: center;
@@ -563,50 +538,11 @@ function avatarOf(u) {
 }
 .profile-more:hover { background: var(--accent-soft); }
 
-.profile-moments {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--border);
-}
-.pm {
-  padding: 14px 0;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  transition: background 0.18s ease;
-}
-.pm:last-child { border-bottom: none; }
-.pm:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
-.pm-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text-dim);
-  margin-bottom: 8px;
-}
-.pm-head b { font-weight: 600; }
-.pm-stats { display: flex; gap: 12px; font-family: var(--font-mono); }
-.pm-text {
-  font-size: 14.5px;
-  line-height: 1.7;
-  color: var(--text);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.pm-media { display: flex; gap: 6px; margin-top: 10px; position: relative; }
-.pm-media img {
-  width: 88px;
-  height: 88px;
-  object-fit: cover;
-  border-radius: 8px;
-  background: var(--bg-alt);
-  cursor: zoom-in;
-}
-.pm-media-more {
-  align-self: flex-end;
-  font-size: 12px;
-  color: var(--text-dim);
-  font-family: var(--font-mono);
+.profile-moments-home :deep(.timeline) {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
 }
 
 @media (max-width: 760px) {
@@ -618,6 +554,5 @@ function avatarOf(u) {
   .profile-back { left: 16px; }
   .panel { padding: 4px 12px 14px; }
   .panel-stat b { font-size: 1rem; }
-  .pm-media img { width: 72px; height: 72px; }
 }
 </style>

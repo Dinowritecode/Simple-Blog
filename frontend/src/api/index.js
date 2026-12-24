@@ -102,6 +102,8 @@ export const api = {
     }),
   changePassword: (oldPassword, newPassword) =>
     request('/user/password', { method: 'PUT', body: JSON.stringify({ oldPassword, newPassword }) }),
+  deleteAccount: (password) =>
+    request('/user/account', { method: 'DELETE', body: JSON.stringify({ password }) }),
   uploadAvatar: (file) => {
     const fd = new FormData()
     fd.append('avatar', file)
@@ -154,6 +156,7 @@ export const api = {
 
   // ---------- 相册（浏览/点赞公开，评论需登录，创建/上传仅限站长） ----------
   listAlbums: () => request('/albums'),
+  getAlbumCalendar: () => request('/albums/calendar'),
   listAlbumTimeline: (params) => request('/albums/timeline' + qs(params)),
   getAlbum: (id) => request(`/albums/${id}`),
   likeAlbum: (id) => request(`/albums/${id}/like`, { method: 'POST' }),

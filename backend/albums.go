@@ -273,9 +273,62 @@ func parseTakenAt(raw string) time.Time {
 	return time.Now()
 }
 
-// ---------- 跨相册日期主轴（按照片组分批返回） ----------
+// ---------- 跨相册日期主轴（按照片组分批返回，支持日历索引与双向窗口跳转） ----------
 
-// handleListAlbumTimeline GET /api/albums/timeline?limit=6&offset=0
+// AlbumCalendarDay 日历索引的一天：该日发布了多少照片 / 多少组
+type AlbumCalendarDay struct {
+	Date    string `json:"date"`    // YYYY-MM-DD
+	Batches int    `json:"batches"` // 当日照片组数
+	Photos  int    `json:"photos"`  // 当日照片总数
+}
+
+// handleGetAlbumCalendar GET /api/albums/calendar
+// 返回所有有照片发布的日期及其照片/组数，供时间轴日历索引渲染蓝色透明度高亮。
+func handleGetAlbumCalendar(c *gin.Context) {
+	ensureLegacyPhotoBatches()
+
+	rows, err := q.Query(
+		`SELECT to_char(b.taken_at, 'YYYY-MM-DD') AS day,
+		        COUNT(DISTINCT b.id) AS batches,
+		        COUNT(p.id) AS photos
+		 FROM album_batches b
+		 JOIN albums a ON a.id = b.album_id
+		 JOIN album_photos p ON p.batch_id = b.id
+		 GROUP BY 1
+		 ORDER BY 1 ASC`)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询相册日历索引失败"})
+		return
+	}
+	defer rows.Close()
+
+	days := make([]AlbumCalendarDay, 0)
+	maxPhotos := 0
+	for rows.Next() {
+		var d AlbumCalendarDay
+		if err := rows.Scan(&d.Date, &d.Batches, &d.Photos); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取日历索引失败"})
+			return
+		}
+		if d.Photos > maxPhotos {
+			maxPhotos = d.Photos
+		}
+		days = append(days, d)
+	}
+	if err := rows.Err(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取日历索引失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"days":      days,
+		"maxPhotos": maxPhotos,
+	})
+}
+
+// handleListAlbumTimeline GET /api/albums/timeline?limit=6&offset=0&date=YYYY-MM-DD
+// 当传入 date（YYYY-MM-DD）时，自动定位到该日期的起始偏移，仅返回该节点附近的局部窗口，
+// 并返回 startOffset / endOffset / hasNewer / hasOlder 供前端按需上下加载临近时间段内容。
 func handleListAlbumTimeline(c *gin.Context) {
 	ensureLegacyPhotoBatches()
 
@@ -297,6 +350,36 @@ func handleListAlbumTimeline(c *gin.Context) {
 		`SELECT COUNT(*) FROM album_batches b
 		 JOIN albums a ON a.id = b.album_id
 		 WHERE EXISTS(SELECT 1 FROM album_photos p WHERE p.batch_id = b.id)`).Scan(&total)
+
+	anchorDate := strings.TrimSpace(c.Query("date"))
+	if anchorDate != "" {
+		if _, err := time.Parse("2006-01-02", anchorDate); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "日期格式应为 YYYY-MM-DD"})
+			return
+		}
+		var newerCount, onDateCount int
+		_ = q.QueryRow(
+			`SELECT COUNT(*) FROM album_batches b
+			 JOIN albums a ON a.id = b.album_id
+			 WHERE EXISTS(SELECT 1 FROM album_photos p WHERE p.batch_id = b.id)
+			   AND to_char(b.taken_at, 'YYYY-MM-DD') > ?`, anchorDate).Scan(&newerCount)
+		_ = q.QueryRow(
+			`SELECT COUNT(*) FROM album_batches b
+			 JOIN albums a ON a.id = b.album_id
+			 WHERE EXISTS(SELECT 1 FROM album_photos p WHERE p.batch_id = b.id)
+			   AND to_char(b.taken_at, 'YYYY-MM-DD') = ?`, anchorDate).Scan(&onDateCount)
+		offset = newerCount
+		if onDateCount > limit {
+			if onDateCount > 12 {
+				limit = 12
+			} else {
+				limit = onDateCount
+			}
+		}
+		if offset >= total && total > 0 {
+			offset = total - 1
+		}
+	}
 
 	rows, err := q.Query(
 		`SELECT b.id, b.album_id, a.title, b.description, b.taken_at, b.likes,
@@ -328,10 +411,16 @@ func handleListAlbumTimeline(c *gin.Context) {
 		return
 	}
 
+	endOffset := offset + len(batches)
 	c.JSON(http.StatusOK, gin.H{
-		"items":   batches,
-		"total":   total,
-		"hasMore": offset+len(batches) < total,
+		"items":       batches,
+		"total":       total,
+		"startOffset": offset,
+		"endOffset":   endOffset,
+		"hasNewer":    offset > 0,
+		"hasOlder":    endOffset < total,
+		"hasMore":     endOffset < total,
+		"anchorDate":  anchorDate,
 	})
 }
 

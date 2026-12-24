@@ -68,7 +68,7 @@ async function saveUsername() {
 async function saveName() {
   const v = nickname.value.trim()
   if (!v) return toast.error('名称不能为空')
-  if (v === displayName.value) return toast.info('名称没有变化')
+  if (v === (user.value?.nickname || '')) return toast.info('名称没有变化')
   savingName.value = true
   try {
     const u = await api.updateProfile({ nickname: v })

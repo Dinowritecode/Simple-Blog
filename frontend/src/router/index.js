@@ -13,6 +13,8 @@ const routes = [
   { path: '/moments/:id', name: 'moment', component: () => import('../views/MomentDetailView.vue') },
   // 个人主页：导航栏头像、任意评论区 / 说说的头像与昵称都指向这里
   { path: '/u/:id', name: 'user', component: () => import('../views/UserProfileView.vue') },
+  // 用户设置：修改头像 / 昵称 / 个人资料 / 密码 / 注销账户（需登录）
+  { path: '/settings', name: 'user-settings', component: () => import('../views/UserSettingsView.vue'), meta: { requiresAuth: true } },
   // 站内搜索：?q=关键字&type=all|post|category|tag|user
   { path: '/search', name: 'search', component: () => import('../views/SearchView.vue') },
 
@@ -76,10 +78,10 @@ router.beforeEach((to) => {
   const needAdmin = to.matched.some((r) => r.meta.requiresAdmin)
   const guestOnly = to.matched.some((r) => r.meta.guestOnly)
 
-  // 后台：未登录 → 站长登录页；非管理员（已登录普通用户）→ 回首页
+  // 需登录：后台路由跳站长登录页，普通用户路由跳前台登录页
   if (needLogin) {
     if (!isLoggedIn.value) {
-      return { path: '/admin/login', query: { next: to.fullPath } }
+      return { path: needAdmin ? '/admin/login' : '/login', query: { next: to.fullPath } }
     }
     if (needAdmin && !isAdmin.value) return { path: '/' }
   }

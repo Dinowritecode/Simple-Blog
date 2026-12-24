@@ -12,6 +12,7 @@ import { openImageViewer } from '../composables/useImageViewer'
 import { useAuth } from '../composables/useAuth'
 import { useToast } from '../composables/useToast'
 import { formatDateTime } from '../utils/format'
+import { cleanName } from '../utils/splitName'
 import CommentSection from '../components/comment/CommentSection.vue'
 import photoUrl from '../others/photo.jpg'
 
@@ -36,7 +37,7 @@ function authorAvatar() {
   return m.value?.author?.avatar || (m.value?.author?.id === 1 ? photoUrl : '')
 }
 function authorLetter() {
-  return (m.value?.author?.nickname || '?').slice(0, 1)
+  return (cleanName(m.value?.author?.nickname) || '?').slice(0, 1)
 }
 
 function viewImage(i) {
@@ -126,11 +127,11 @@ onMounted(load)
 
             <div class="md-who">
               <router-link v-if="m.author?.id" class="md-name" :to="`/u/${m.author.id}`">
-                {{ m.author?.nickname || '匿名' }}
+                {{ cleanName(m.author?.nickname) || '匿名' }}
                 <i v-if="m.author?.role === 'admin'" class="badge-admin">站长</i>
               </router-link>
               <span v-else class="md-name">
-                {{ m.author?.nickname || '匿名' }}
+                {{ cleanName(m.author?.nickname) || '匿名' }}
                 <i v-if="m.author?.role === 'admin'" class="badge-admin">站长</i>
               </span>
               <span class="md-time">{{ formatDateTime(m.createdAt) }}</span>

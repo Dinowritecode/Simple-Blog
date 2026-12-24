@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { useToast } from '../composables/useToast'
 import { openImageViewer } from '../composables/useImageViewer'
+import { cleanName } from '../utils/splitName'
 import photoUrl from '../others/photo.jpg'
 
 // 字体或列宽变化也可能让短文本超过四行。
@@ -89,7 +90,7 @@ function authorAvatar(m) {
   return m.author?.avatar || (m.author?.id === 1 ? photoUrl : '')
 }
 function authorLetter(m) {
-  return (m.author?.nickname || '?').slice(0, 1)
+  return (cleanName(m.author?.nickname) || '?').slice(0, 1)
 }
 
 </script>
@@ -99,7 +100,7 @@ function authorLetter(m) {
     <article v-for="m in items" :id="'m-' + m.id" :key="m.id">
       <div class="entry" @click="openDetail($event, m)">
         <component :is="m.author?.id ? 'router-link' : 'span'" class="avatar"
-          :to="m.author?.id ? '/u/' + m.author.id : undefined" :aria-label="m.author?.nickname">
+          :to="m.author?.id ? '/u/' + m.author.id : undefined" :aria-label="cleanName(m.author?.nickname)">
           <img v-if="authorAvatar(m)" :src="authorAvatar(m)" alt="" />
           <span v-else>{{ authorLetter(m) }}</span>
         </component>
@@ -107,7 +108,7 @@ function authorLetter(m) {
           <header>
             <component :is="m.author?.id ? 'router-link' : 'span'" class="name"
               :to="m.author?.id ? '/u/' + m.author.id : undefined">
-              {{ m.author?.nickname || '匿名' }}
+              {{ cleanName(m.author?.nickname) || '匿名' }}
             </component>
             <svg v-if="m.author?.role === 'admin'" class="verified" viewBox="0 0 20 20" role="img" aria-label="站长">
               <title>站长</title>

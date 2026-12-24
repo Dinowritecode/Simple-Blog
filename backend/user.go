@@ -453,3 +453,65 @@ func handleMarkNotificationsRead(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
+
+// handleDeleteMyAccount 注销当前登录账户：DELETE /api/user/account
+// 请求体: {"password": "当前密码"}
+// 安全规则：
+//   - 必须校验当前密码；
+//   - 站点唯一的管理员账号不允许注销（防止站点失去全部管理权限）；
+//   - 级联清理该用户的说说、评论、通知、好友、签到记录及本地头像文件。
+func handleDeleteMyAccount(c *gin.Context) {
+	u := authUser(c)
+	if u == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录"})
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式错误"})
+		return
+	}
+	if strings.TrimSpace(req.Password) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请输入当前密码以确认注销"})
+		return
+	}
+
+	// 防止注销站点最后一个管理员账号
+	if u.Role == "admin" {
+		var adminCount int
+		if err := q.QueryRow(`SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&adminCount); err == nil && adminCount <= 1 {
+			c.JSON(http.StatusForbidden, gin.H{"error": "唯一站长账号不可注销"})
+			return
+		}
+	}
+
+	var hash string
+	if err := q.QueryRow(`SELECT password_hash FROM users WHERE id = ?`, u.ID).Scan(&hash); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务端错误"})
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "当前密码不正确"})
+		return
+	}
+
+	// 级联清理关联数据（尽力而为）
+	_, _ = q.Exec(`DELETE FROM notifications WHERE user_id = ? OR actor_id = ?`, u.ID, u.ID)
+	_, _ = q.Exec(`DELETE FROM comments WHERE user_id = ?`, u.ID)
+	_, _ = q.Exec(`DELETE FROM moment_comments WHERE user_id = ?`, u.ID)
+	_, _ = q.Exec(`DELETE FROM album_comments WHERE user_id = ?`, u.ID)
+	_, _ = q.Exec(`DELETE FROM album_batch_comments WHERE user_id = ?`, u.ID)
+	_, _ = q.Exec(`DELETE FROM moments WHERE user_id = ?`, u.ID)
+	_, _ = q.Exec(`DELETE FROM friends WHERE small_id = ? OR big_id = ?`, u.ID, u.ID)
+	_, _ = q.Exec(`DELETE FROM checkins WHERE user_id = ?`, u.ID)
+	_, _ = q.Exec(`DELETE FROM conversation_members WHERE user_id = ?`, u.ID)
+
+	if _, err := q.Exec(`DELETE FROM users WHERE id = ?`, u.ID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "注销账户失败"})
+		return
+	}
+	removeOldAvatar(u.Avatar)
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}

@@ -8,7 +8,7 @@
 //      照片下方小字标明所属相册来源，支持整组点赞与直接展开评论。
 //   ② 相册式布局：极简平铺展示全部相册，点进任意相册后按大字号日期分组排列。
 // ============================================================
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { useAuth } from '../composables/useAuth'
@@ -29,17 +29,119 @@ const albumsLoading = ref(true)
 const albumsError = ref('')
 const albums = ref([])
 
-// ---------- 日期主轴（后端已按照片组分批返回） ----------
+// ---------- 日期主轴（后端已按照片组分批返回，支持局部窗口跳转） ----------
 const PAGE_SIZE = 6
+const ADJ_STEP = 4
 const MAX_GROUP_SHOW = 4 // 每组最多直接露出 4 张，多余以 +N 省略
 const batches = ref([])
 const batchTotal = ref(0)
+const windowStartOffset = ref(0)
+const windowEndOffset = ref(0)
+const batchHasNewer = ref(false)
 const batchHasMore = ref(false)
+const activeDate = ref('') // 通过日历索引跳转定位的目标日期 YYYY-MM-DD
 const timelineLoading = ref(true)
+const timelineNewerLoading = ref(false)
 const timelineMoreLoading = ref(false)
 const timelineError = ref('')
 
-const remainingCount = computed(() => Math.max(0, batchTotal.value - batches.value.length))
+const newerCount = computed(() => Math.max(0, windowStartOffset.value))
+const remainingCount = computed(() => Math.max(0, batchTotal.value - windowEndOffset.value))
+const canRestore = computed(() => !!activeDate.value || windowStartOffset.value > 0 || batches.value.length > PAGE_SIZE)
+
+// ---------- 日历索引 ----------
+const calOpen = ref(false)
+const calWrap = ref(null)
+const calDays = ref([])       // [{ date, batches, photos }]
+const calMaxPhotos = ref(0)
+const now = new Date()
+const calYear = ref(now.getFullYear())
+const calMonth = ref(now.getMonth() + 1) // 1..12
+
+const calDayMap = computed(() => {
+  const m = Object.create(null)
+  for (const d of calDays.value) m[d.date] = d
+  return m
+})
+
+const calCells = computed(() => {
+  const y = calYear.value
+  const m = calMonth.value
+  const firstDow = new Date(y, m - 1, 1).getDay() // 0=周日
+  const daysInMonth = new Date(y, m, 0).getDate()
+  const p = (n) => String(n).padStart(2, '0')
+  const todayStr = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
+  const cells = []
+  for (let i = 0; i < firstDow; i++) cells.push({ empty: true, key: `e-${i}` })
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateStr = `${y}-${p(m)}-${p(day)}`
+    const info = calDayMap.value[dateStr] || null
+    const photos = info ? info.photos : 0
+    cells.push({
+      empty: false,
+      key: dateStr,
+      day,
+      date: dateStr,
+      info,
+      photos,
+      batches: info ? info.batches : 0,
+      level: calPhotoLevel(photos),
+      isToday: dateStr === todayStr,
+      isActive: activeDate.value === dateStr
+    })
+  }
+  return cells
+})
+
+// 按当日照片数划分 1~4 档蓝色圆形透明度：内容越多颜色透明度（不透明浓度）越高
+function calPhotoLevel(photos) {
+  if (!photos) return 0
+  const max = Math.max(calMaxPhotos.value, 4)
+  if (photos === 1) return 1
+  const ratio = photos / max
+  if (ratio <= 0.35) return 1
+  if (ratio <= 0.6) return 2
+  if (ratio <= 0.82) return 3
+  return 4
+}
+
+function shiftCalMonth(delta) {
+  let y = calYear.value
+  let m = calMonth.value + delta
+  if (m < 1) { m = 12; y -= 1 }
+  else if (m > 12) { m = 1; y += 1 }
+  calYear.value = y
+  calMonth.value = m
+}
+
+function toggleCalendar() {
+  calOpen.value = !calOpen.value
+  if (calOpen.value) {
+    // 优先定位到当前锚点日期或最近有照片的月份
+    const refDate = activeDate.value || (calDays.value.length ? calDays.value[calDays.value.length - 1].date : '')
+    if (refDate) {
+      const [yy, mm] = refDate.split('-').map(Number)
+      if (yy && mm) {
+        calYear.value = yy
+        calMonth.value = mm
+      }
+    }
+  }
+}
+
+function onDocClick(e) {
+  if (calOpen.value && calWrap.value && !calWrap.value.contains(e.target)) {
+    calOpen.value = false
+  }
+}
+
+async function loadCalendar() {
+  try {
+    const d = await api.getAlbumCalendar()
+    calDays.value = Array.isArray(d.days) ? d.days : []
+    calMaxPhotos.value = Number(d.maxPhotos) || 0
+  } catch { /* 静默 */ }
+}
 
 // 扁平照片列表（供灯箱跨组左右切换）
 const allTimelinePhotos = computed(() => {
@@ -74,16 +176,20 @@ async function loadTimeline(reset = true) {
   if (reset) {
     timelineLoading.value = true
     timelineError.value = ''
+    activeDate.value = ''
   } else {
     timelineMoreLoading.value = true
   }
   try {
-    const offset = reset ? 0 : batches.value.length
+    const offset = reset ? 0 : windowEndOffset.value
     const d = await api.listAlbumTimeline({ limit: PAGE_SIZE, offset })
     const batch = d.items || []
     batches.value = reset ? batch : batches.value.concat(batch)
     batchTotal.value = Number(d.total) || batches.value.length
-    batchHasMore.value = !!d.hasMore
+    if (reset) windowStartOffset.value = Number(d.startOffset) || 0
+    windowEndOffset.value = Number(d.endOffset) ?? (offset + batch.length)
+    batchHasNewer.value = windowStartOffset.value > 0
+    batchHasMore.value = !!d.hasOlder || !!d.hasMore
   } catch (e) {
     if (reset) timelineError.value = e.message || '加载时间轴失败'
     else toast.error(e.message || '加载更多失败')
@@ -93,20 +199,83 @@ async function loadTimeline(reset = true) {
   }
 }
 
-async function loadAll() {
-  await Promise.all([loadAlbums(), loadTimeline(true)])
+// 点击日历上的高亮日期：仅加载该节点附近的局部时间轴窗口
+async function jumpToDate(dateStr) {
+  if (!dateStr) return
+  calOpen.value = false
+  layoutMode.value = 'date'
+  timelineLoading.value = true
+  timelineError.value = ''
+  activeDate.value = dateStr
+  try {
+    const d = await api.listAlbumTimeline({ date: dateStr, limit: PAGE_SIZE })
+    batches.value = d.items || []
+    batchTotal.value = Number(d.total) || batches.value.length
+    windowStartOffset.value = Number(d.startOffset) || 0
+    windowEndOffset.value = Number(d.endOffset) ?? (windowStartOffset.value + batches.value.length)
+    batchHasNewer.value = !!d.hasNewer && windowStartOffset.value > 0
+    batchHasMore.value = !!d.hasOlder
+    await nextTick()
+    const el = document.querySelector('.axis-anchor-bar') || document.querySelector('.date-view')
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  } catch (e) {
+    timelineError.value = e.message || '跳转失败'
+  } finally {
+    timelineLoading.value = false
+  }
 }
 
-onMounted(loadAll)
+// 向上加载更近（更新）的临近时间段内容
+async function loadAdjacentNewer() {
+  if (timelineNewerLoading.value || windowStartOffset.value <= 0) return
+  timelineNewerLoading.value = true
+  try {
+    const nextStart = Math.max(0, windowStartOffset.value - ADJ_STEP)
+    const count = windowStartOffset.value - nextStart
+    const d = await api.listAlbumTimeline({ limit: count, offset: nextStart })
+    const newer = d.items || []
+    batches.value = newer.concat(batches.value)
+    windowStartOffset.value = nextStart
+    batchTotal.value = Number(d.total) || batchTotal.value
+    batchHasNewer.value = windowStartOffset.value > 0
+  } catch (e) {
+    toast.error(e.message || '加载临近内容失败')
+  } finally {
+    timelineNewerLoading.value = false
+  }
+}
+
+// 恢复默认最新时间轴并平滑回到顶部
+async function restoreTimelineTop() {
+  calOpen.value = false
+  layoutMode.value = 'date'
+  if (activeDate.value || windowStartOffset.value > 0 || batches.value.length > PAGE_SIZE) {
+    await loadTimeline(true)
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+async function loadAll() {
+  await Promise.all([loadAlbums(), loadTimeline(true), loadCalendar()])
+}
+
+onMounted(() => {
+  loadAll()
+  document.addEventListener('click', onDocClick)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocClick)
+})
 
 // ---------- 时间格式 ----------
 function fmtDateParts(s) {
-  if (!s) return { date: '', ym: '', day: '', hm: '' }
+  if (!s) return { date: '', iso: '', ym: '', day: '', hm: '' }
   const d = new Date(s)
-  if (Number.isNaN(d.getTime())) return { date: '', ym: '', day: '', hm: '' }
+  if (Number.isNaN(d.getTime())) return { date: '', iso: '', ym: '', day: '', hm: '' }
   const p = (n) => String(n).padStart(2, '0')
   return {
     date: `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`,
+    iso: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`,
     ym: `${d.getFullYear()}.${p(d.getMonth() + 1)}`,
     day: p(d.getDate()),
     hm: `${p(d.getHours())}:${p(d.getMinutes())}`
@@ -265,6 +434,81 @@ function goAlbum(id) {
         </div>
 
         <div class="head-right">
+          <!-- 恢复顶部按钮（跳转到历史节点或展开较多内容后显示） -->
+          <button
+            v-if="layoutMode === 'date' && canRestore"
+            type="button"
+            class="restore-btn"
+            title="恢复默认时间轴并回到顶部"
+            @click="restoreTimelineTop"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+            恢复
+          </button>
+
+          <!-- 日历索引圆形按钮（位于布局切换开关左侧） -->
+          <div ref="calWrap" class="cal-wrap">
+            <button
+              type="button"
+              class="cal-trigger"
+              :class="{ active: calOpen || !!activeDate }"
+              title="按日期索引跳转"
+              aria-label="日历索引"
+              :aria-expanded="calOpen"
+              @click.stop="toggleCalendar"
+            >
+              <span class="cal-trigger-ico" aria-hidden="true"></span>
+            </button>
+
+            <transition name="pop">
+              <div v-if="calOpen" class="cal-popover" @click.stop>
+                <div class="cal-head">
+                  <button type="button" class="cal-nav" aria-label="上个月" @click="shiftCalMonth(-1)">‹</button>
+                  <span class="cal-ym">{{ calYear }} 年 {{ String(calMonth).padStart(2, '0') }} 月</span>
+                  <button type="button" class="cal-nav" aria-label="下个月" @click="shiftCalMonth(1)">›</button>
+                </div>
+
+                <div class="cal-weekdays">
+                  <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+                </div>
+
+                <div class="cal-grid">
+                  <template v-for="cell in calCells" :key="cell.key">
+                    <span v-if="cell.empty" class="cal-cell is-empty"></span>
+                    <button
+                      v-else
+                      type="button"
+                      class="cal-cell"
+                      :class="[
+                        cell.level ? `has-photos lv${cell.level}` : '',
+                        { 'is-today': cell.isToday, 'is-active': cell.isActive }
+                      ]"
+                      :disabled="!cell.photos"
+                      :title="cell.photos ? `${cell.date} · ${cell.photos} 张照片（${cell.batches} 组）` : cell.date"
+                      @click="jumpToDate(cell.date)"
+                    >
+                      {{ cell.day }}
+                    </button>
+                  </template>
+                </div>
+
+                <div class="cal-foot">
+                  <div class="cal-legend">
+                    <span>少</span>
+                    <i class="cal-dot lv1"></i>
+                    <i class="cal-dot lv2"></i>
+                    <i class="cal-dot lv3"></i>
+                    <i class="cal-dot lv4"></i>
+                    <span>多</span>
+                  </div>
+                  <button v-if="activeDate" type="button" class="cal-reset" @click="restoreTimelineTop">
+                    恢复顶部
+                  </button>
+                </div>
+              </div>
+            </transition>
+          </div>
+
           <div
             class="layout-switch"
             :class="{ 'is-albums': layoutMode === 'albums' }"
@@ -315,12 +559,40 @@ function goAlbum(id) {
         </div>
 
         <template v-else>
+          <!-- 已定位日期提示条 + 恢复顶部按钮 -->
+          <div v-if="activeDate" class="axis-anchor-bar">
+            <span class="anchor-label">当前定位：<b>{{ activeDate }}</b></span>
+            <button type="button" class="anchor-restore" @click="restoreTimelineTop">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /></svg>
+              恢复至顶部
+            </button>
+          </div>
+
+          <!-- 顶部临近内容展开按钮（向上加载更新的时间段） -->
+          <div v-if="batchHasNewer" class="axis-more-wrap is-top">
+            <button
+              class="axis-more-btn"
+              type="button"
+              :disabled="timelineNewerLoading"
+              @click="loadAdjacentNewer"
+            >
+              <svg v-if="!timelineNewerLoading" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" /></svg>
+              <span>{{ timelineNewerLoading ? '加载中…' : `显示更新的临近内容（上方还有 ${newerCount} 组）` }}</span>
+            </button>
+            <div class="axis-ellipsis" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+          </div>
+
           <div class="axis-wrap" :class="{ 'has-more': batchHasMore }">
             <article
               v-for="(g, idx) in batches"
               :key="g.id"
               class="axis-row"
-              :class="idx % 2 === 0 ? 'is-left' : 'is-right'"
+              :class="[
+                (windowStartOffset + idx) % 2 === 0 ? 'is-left' : 'is-right',
+                { 'is-anchored': activeDate && fmtDateParts(g.takenAt).iso === activeDate }
+              ]"
             >
               <!-- 照片组内容侧：组描述（类似说说） + 拼图（超过 4 张以 +N 省略） + 来源/点赞/评论 -->
               <div class="axis-content">
@@ -396,7 +668,7 @@ function goAlbum(id) {
             </article>
           </div>
 
-          <!-- 日期轴过长时的简约省略与下拉展开按钮 -->
+          <!-- 日期轴过长时的简约省略与下拉展开按钮（向下加载更早的临近内容） -->
           <div v-if="batchHasMore" class="axis-more-wrap">
             <div class="axis-ellipsis" aria-hidden="true">
               <span></span><span></span><span></span>
@@ -407,13 +679,13 @@ function goAlbum(id) {
               :disabled="timelineMoreLoading"
               @click="loadTimeline(false)"
             >
-              <span>{{ timelineMoreLoading ? '加载中…' : `展开更多内容（还有 ${remainingCount} 组）` }}</span>
+              <span>{{ timelineMoreLoading ? '加载中…' : (activeDate ? `显示更早的临近内容（下方还有 ${remainingCount} 组）` : `展开更多内容（还有 ${remainingCount} 组）`) }}</span>
               <svg v-if="!timelineMoreLoading" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
             </button>
           </div>
           <div v-else class="axis-end">
             <span class="axis-end-dot"></span>
-            <span>已展示全部 {{ batchTotal }} 组记录</span>
+            <span>{{ windowStartOffset > 0 ? '已到底部，可点击上方按钮查看更新内容或恢复顶部' : `已展示全部 ${batchTotal} 组记录` }}</span>
           </div>
         </template>
       </div>
@@ -577,6 +849,263 @@ function goAlbum(id) {
   flex-wrap: wrap;
 }
 .admin-btns { display: flex; align-items: center; gap: 8px; }
+
+/* 恢复按钮 */
+.restore-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+.restore-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+/* 日历索引按钮与下拉卡片 */
+.cal-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.cal-trigger {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 5%, var(--card));
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+.cal-trigger:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.cal-trigger.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.cal-trigger-ico {
+  width: 17px;
+  height: 17px;
+  display: block;
+  background-color: currentColor;
+  -webkit-mask: url('../others/calendar.svg') center / contain no-repeat;
+  mask: url('../others/calendar.svg') center / contain no-repeat;
+}
+
+.cal-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 286px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  box-shadow: var(--shadow);
+  z-index: 120;
+}
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.cal-ym {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+.cal-nav {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.cal-nav:hover {
+  background: var(--bg-alt);
+  color: var(--accent-ink);
+}
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.cal-cell {
+  width: 32px;
+  height: 32px;
+  margin: 0 auto;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  padding: 0;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.cal-cell.is-empty { pointer-events: none; }
+.cal-cell.is-today:not(.has-photos) {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent-ink);
+}
+.cal-cell.has-photos {
+  cursor: pointer;
+  font-weight: 700;
+}
+.cal-cell.has-photos:hover {
+  transform: scale(1.08);
+  border-color: var(--accent);
+}
+.cal-cell.lv1 {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--accent-ink);
+}
+.cal-cell.lv2 {
+  background: color-mix(in srgb, var(--accent) 48%, transparent);
+  color: var(--text);
+}
+.cal-cell.lv3 {
+  background: color-mix(in srgb, var(--accent) 74%, transparent);
+  color: #fff;
+}
+.cal-cell.lv4 {
+  background: var(--accent);
+  color: #fff;
+}
+.cal-cell.is-active {
+  border-color: var(--text);
+}
+
+.cal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.cal-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cal-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.cal-dot.lv1 { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.cal-dot.lv2 { background: color-mix(in srgb, var(--accent) 48%, transparent); }
+.cal-dot.lv3 { background: color-mix(in srgb, var(--accent) 74%, transparent); }
+.cal-dot.lv4 { background: var(--accent); }
+.cal-reset {
+  border: none;
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.cal-reset:hover { background: var(--accent-soft); }
+
+/* 锚点定位条 & 高亮节点 */
+.axis-anchor-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: var(--accent-soft);
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+.anchor-label b {
+  font-family: var(--font-mono);
+  color: var(--accent-ink);
+}
+.anchor-restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: var(--card);
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.anchor-restore:hover {
+  border-color: var(--accent);
+}
+.axis-more-wrap.is-top {
+  margin-top: 0;
+  margin-bottom: 18px;
+}
+.axis-row.is-anchored .axis-dot {
+  background: var(--accent);
+  transform: scale(1.2);
+}
+.axis-row.is-anchored .axis-date-main {
+  color: var(--accent-ink);
+}
 
 .layout-switch {
   position: relative;
@@ -1067,7 +1596,8 @@ function goAlbum(id) {
   .albums-page { padding: 20px 14px 40px; }
   .albums-head { margin-bottom: 24px; padding-bottom: 16px; }
   .albums-head .section-title { font-size: 1.3rem; }
-  .head-right { width: 100%; justify-content: space-between; }
+  .head-right { width: 100%; justify-content: flex-start; }
+  .cal-popover { left: 0; right: auto; width: min(286px, calc(100vw - 28px)); }
 
   .axis-wrap { gap: 30px; }
   .axis-wrap::before { left: 9px; transform: none; }
