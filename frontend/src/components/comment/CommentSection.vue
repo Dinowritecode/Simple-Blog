@@ -16,11 +16,15 @@ import { formatDateTime } from '../../utils/format'
 const props = defineProps({
   slug: { type: String, default: '' },
   momentId: { type: Number, default: 0 },
-  albumId: { type: Number, default: 0 }
+  albumId: { type: Number, default: 0 },
+  batchId: { type: Number, default: 0 },
+  // 极简紧凑模式（用于相册时间轴下）：省略大标题，输入框与头像等高椭圆 + 右侧圆形箭头发送钮
+  compact: { type: Boolean, default: false }
 })
-// 说说 / 相册模式：接口按 id 走，返回结构（items/total）与文章评论完全一致
+// 说说 / 相册 / 照片组模式：接口按 id 走，返回结构（items/total）与文章评论完全一致
 const isMoment = computed(() => props.momentId > 0)
 const isAlbum = computed(() => props.albumId > 0)
+const isBatch = computed(() => props.batchId > 0)
 const route = useRoute()
 const router = useRouter()
 const { isLoggedIn, user, displayName, avatarUrl } = useAuth()
@@ -44,11 +48,13 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const d = isAlbum.value
-      ? await api.listAlbumComments(props.albumId)
-      : isMoment.value
-        ? await api.listMomentComments(props.momentId)
-        : await api.listComments(props.slug)
+    const d = isBatch.value
+      ? await api.listBatchComments(props.batchId)
+      : isAlbum.value
+        ? await api.listAlbumComments(props.albumId)
+        : isMoment.value
+          ? await api.listMomentComments(props.momentId)
+          : await api.listComments(props.slug)
     items.value = d.items || []
     total.value = d.total || 0
     // 通知跳转：滚动到对应评论
@@ -97,7 +103,8 @@ async function submit() {
       content: text,
       parentId: replying.value ? replying.value.id : 0
     }
-    if (isAlbum.value) await api.createAlbumComment(props.albumId, payload)
+    if (isBatch.value) await api.createBatchComment(props.batchId, payload)
+    else if (isAlbum.value) await api.createAlbumComment(props.albumId, payload)
     else if (isMoment.value) await api.createMomentComment(props.momentId, payload)
     else await api.createComment(props.slug, payload)
     content.value = ''
@@ -113,19 +120,54 @@ async function submit() {
 </script>
 
 <template>
-  <section class="comments" :id="'comments'">
-    <h2 class="comments-title">
+  <section class="comments" :class="{ 'is-compact': compact }" :id="compact ? undefined : 'comments'">
+    <h2 v-if="!compact" class="comments-title">
       评论
       <span v-if="total > 0" class="comments-count">{{ total }}</span>
     </h2>
 
     <!-- 未登录提示 -->
     <div v-if="!isLoggedIn" class="comment-login-tip">
-      登录后即可评论，与大家交流～
-      <button class="btn-sm" @click="goLogin">去登录 / 注册</button>
+      <span>{{ compact ? '登录后可发表评论' : '登录后即可评论，与大家交流～' }}</span>
+      <button class="btn-sm" @click="goLogin">{{ compact ? '去登录' : '去登录 / 注册' }}</button>
     </div>
 
-    <!-- 发表评论 / 回复框 -->
+    <!-- 极简紧凑模式：头像 + 同高椭圆输入框 + 右侧圆形箭头按钮 -->
+    <div v-else-if="compact" class="compact-compose">
+      <div v-if="replying" class="compact-replying">
+        <span>回复 <b>@{{ replying.name }}</b></span>
+        <button class="cancel-reply" type="button" @click="cancelReply">取消</button>
+      </div>
+      <div class="compact-row">
+        <span class="avatar" style="--avatar-size: 34px">
+          <img v-if="avatarUrl" :src="avatarUrl" alt="" />
+          <span v-else class="avatar-letter">{{ (displayName || '?')[0] }}</span>
+        </span>
+        <input
+          v-model="content"
+          class="compact-input"
+          type="text"
+          maxlength="2000"
+          :placeholder="replying ? `回复 @${replying.name}…` : '写下评论…'"
+          @keyup.enter="submit"
+        />
+        <button
+          class="compact-send"
+          type="button"
+          :disabled="sending || !content.trim()"
+          :aria-label="sending ? '发送中' : '发送评论'"
+          title="发送评论"
+          @click="submit"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 19V5" />
+            <path d="m5 12 7-7 7 7" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 标准发表评论 / 回复框 -->
     <div v-else class="comment-box">
       <span class="avatar" style="--avatar-size: 36px">
         <img v-if="avatarUrl" :src="avatarUrl" alt="" />
@@ -302,6 +344,95 @@ async function submit() {
   padding: 7px 12px;
 }
 .replying-to b { color: var(--accent-ink); }
+
+/* ---------- 极简紧凑评论模式（时间轴下） ---------- */
+.comments.is-compact {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+.comments.is-compact .comment-login-tip {
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  border-radius: 999px;
+}
+.comments.is-compact .comment-login-tip .btn-sm {
+  padding: 5px 12px;
+  font-size: 12px;
+  border-radius: 999px;
+}
+.compact-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.compact-replying {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--text-dim);
+  background: var(--accent-soft);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.compact-replying b { color: var(--accent-ink); }
+.compact-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.compact-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.compact-input:focus {
+  border-color: var(--accent);
+  background: var(--card);
+}
+.compact-input::placeholder { color: var(--text-dim); opacity: 0.78; }
+.compact-send {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  cursor: pointer;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.compact-send:hover:not(:disabled) { opacity: 0.9; transform: translateY(-1px); }
+.compact-send:active:not(:disabled) { transform: scale(0.95); }
+.compact-send:disabled {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text-dim);
+  cursor: default;
+}
+.comments.is-compact .comments-state {
+  padding: 10px 0 4px;
+  font-size: 12.5px;
+}
+.comments.is-compact .comment-list { gap: 12px; }
+.comments.is-compact .comment-item { padding-bottom: 12px; }
+.comments.is-compact .comment-text { font-size: 13px; line-height: 1.6; }
+
 .cancel-reply {
   margin-left: 10px;
   border: none;

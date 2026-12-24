@@ -48,10 +48,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <button v-if="hasNext" class="lb-nav lb-next" type="button" aria-label="下一张" @click="next">›</button>
 
       <div class="lb-stage" @click.self="emit('close')">
-        <img class="lb-img" :src="photo.url" :alt="photo.caption || '相册照片'" />
+        <img class="lb-img" :src="photo.url" :alt="photo.name || photo.caption || '相册照片'" />
         <div class="lb-bar">
           <div class="lb-info">
-            <p v-if="photo.caption" class="lb-cap">{{ photo.caption }}</p>
+            <p v-if="photo.name || photo.caption" class="lb-cap">{{ photo.name || photo.caption }}</p>
             <span class="lb-meta">{{ fmtTime(photo.takenAt) }} · {{ index + 1 }} / {{ photos.length }}</span>
           </div>
           <button

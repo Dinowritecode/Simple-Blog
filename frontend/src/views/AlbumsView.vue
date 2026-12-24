@@ -2,17 +2,18 @@
 // ============================================================
 // AlbumsView.vue —— 相册主页（/albums）
 //
-// 布局：
-//   · 左侧（主区）：置顶相册的部分内容预览（最多 4 张），采用「侧面时间戳 + 照片上方描述 + 照片主体」；
-//     底部提供「查看完整相册 →」跳转至 /albums/:id 查看全部照片、热力图与完整评论。
-//   · 右侧（空余区域）：展示其他相册卡片；若暂无置顶相册，则所有相册以自适应网格平铺。
-//   · 权限：仅站长可见「新建相册 / 编辑 / 置顶 / 上传照片 / 删除」；所有访客均可浏览与点赞。
+// 两种顶部可切换的极简布局形态：
+//   ① 日期式布局（默认）：中央极简日期主轴，按「一组上传的照片」左右交叉排布；
+//      组描述按组显示在照片上方（类似说说），超出 4 张以 +N 省略，
+//      照片下方小字标明所属相册来源，支持整组点赞与直接展开评论。
+//   ② 相册式布局：极简平铺展示全部相册，点进任意相册后按大字号日期分组排列。
 // ============================================================
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { useAuth } from '../composables/useAuth'
 import { useToast } from '../composables/useToast'
+import CommentSection from '../components/comment/CommentSection.vue'
 import AlbumLightbox from '../components/album/AlbumLightbox.vue'
 import AlbumPhotoModal from '../components/album/AlbumPhotoModal.vue'
 
@@ -20,60 +21,111 @@ const router = useRouter()
 const { isAdmin } = useAuth()
 const { toast } = useToast()
 
-const loading = ref(true)
-const error = ref('')
-const pinned = ref(null)
-const others = ref([])
+// 顶部布局形态：'date'（日期式布局） | 'albums'（相册式布局）
+const layoutMode = ref('date')
 
-async function load() {
-  loading.value = true
-  error.value = ''
+// ---------- 相册列表 ----------
+const albumsLoading = ref(true)
+const albumsError = ref('')
+const albums = ref([])
+
+// ---------- 日期主轴（后端已按照片组分批返回） ----------
+const PAGE_SIZE = 6
+const MAX_GROUP_SHOW = 4 // 每组最多直接露出 4 张，多余以 +N 省略
+const batches = ref([])
+const batchTotal = ref(0)
+const batchHasMore = ref(false)
+const timelineLoading = ref(true)
+const timelineMoreLoading = ref(false)
+const timelineError = ref('')
+
+const remainingCount = computed(() => Math.max(0, batchTotal.value - batches.value.length))
+
+// 扁平照片列表（供灯箱跨组左右切换）
+const allTimelinePhotos = computed(() => {
+  const out = []
+  for (const b of batches.value) {
+    for (const p of b.photos || []) out.push(p)
+  }
+  return out
+})
+
+function globalPhotoIndex(photoId) {
+  return allTimelinePhotos.value.findIndex((p) => p.id === photoId)
+}
+
+async function loadAlbums() {
+  albumsLoading.value = true
+  albumsError.value = ''
   try {
     const d = await api.listAlbums()
-    pinned.value = d.pinned || null
-    others.value = d.items || []
+    const list = []
+    if (d.pinned) list.push(d.pinned)
+    if (Array.isArray(d.items)) list.push(...d.items)
+    albums.value = list
   } catch (e) {
-    error.value = e.message || '加载相册失败'
+    albumsError.value = e.message || '加载相册失败'
   } finally {
-    loading.value = false
+    albumsLoading.value = false
   }
 }
 
-onMounted(load)
+async function loadTimeline(reset = true) {
+  if (reset) {
+    timelineLoading.value = true
+    timelineError.value = ''
+  } else {
+    timelineMoreLoading.value = true
+  }
+  try {
+    const offset = reset ? 0 : batches.value.length
+    const d = await api.listAlbumTimeline({ limit: PAGE_SIZE, offset })
+    const batch = d.items || []
+    batches.value = reset ? batch : batches.value.concat(batch)
+    batchTotal.value = Number(d.total) || batches.value.length
+    batchHasMore.value = !!d.hasMore
+  } catch (e) {
+    if (reset) timelineError.value = e.message || '加载时间轴失败'
+    else toast.error(e.message || '加载更多失败')
+  } finally {
+    timelineLoading.value = false
+    timelineMoreLoading.value = false
+  }
+}
 
-// ---------- 时间戳拆分（日期 + 时分） ----------
-function splitTime(s) {
+async function loadAll() {
+  await Promise.all([loadAlbums(), loadTimeline(true)])
+}
+
+onMounted(loadAll)
+
+// ---------- 时间格式 ----------
+function fmtDateParts(s) {
   if (!s) return { date: '', ym: '', day: '', hm: '' }
   const d = new Date(s)
   if (Number.isNaN(d.getTime())) return { date: '', ym: '', day: '', hm: '' }
   const p = (n) => String(n).padStart(2, '0')
   return {
-    date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`,
+    date: `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`,
     ym: `${d.getFullYear()}.${p(d.getMonth() + 1)}`,
     day: p(d.getDate()),
     hm: `${p(d.getHours())}:${p(d.getMinutes())}`
   }
 }
 
-const pinnedMoreCount = computed(() => {
-  if (!pinned.value) return 0
-  const shown = (pinned.value.previewPhotos || []).length
-  return Math.max(0, (pinned.value.photoCount || 0) - shown)
-})
-
-// ---------- 点赞（相册 / 照片） ----------
-const likingAlbum = ref({})
-async function toggleAlbumLike(album) {
-  if (!album || likingAlbum.value[album.id]) return
-  likingAlbum.value[album.id] = true
+// ---------- 点赞 ----------
+const likingBatch = ref({})
+async function toggleBatchLike(batch) {
+  if (!batch || likingBatch.value[batch.id]) return
+  likingBatch.value[batch.id] = true
   try {
-    const r = await api.likeAlbum(album.id)
-    album.liked = !!r.liked
-    album.likes = r.likes
+    const r = await api.likeAlbumBatch(batch.id)
+    batch.liked = !!r.liked
+    batch.likes = r.likes
   } catch (e) {
     toast.error(e.message || '点赞失败')
   } finally {
-    likingAlbum.value[album.id] = false
+    likingBatch.value[batch.id] = false
   }
 }
 
@@ -92,27 +144,48 @@ async function togglePhotoLike(photo) {
   }
 }
 
-// ---------- 灯箱预览 ----------
-const lbIndex = ref(-1)
-const pinnedPhotos = computed(() => pinned.value?.previewPhotos || [])
-function openLightbox(i) {
-  lbIndex.value = i
+const likingAlbum = ref({})
+async function toggleAlbumLike(album) {
+  if (!album || likingAlbum.value[album.id]) return
+  likingAlbum.value[album.id] = true
+  try {
+    const r = await api.likeAlbum(album.id)
+    album.liked = !!r.liked
+    album.likes = r.likes
+  } catch (e) {
+    toast.error(e.message || '点赞失败')
+  } finally {
+    likingAlbum.value[album.id] = false
+  }
 }
 
-// ---------- 站长：新建 / 编辑相册 ----------
+// ---------- 照片组评论展开/收起 ----------
+const openComments = ref({})
+function toggleComments(batchId) {
+  openComments.value = { ...openComments.value, [batchId]: !openComments.value[batchId] }
+}
+
+// ---------- 灯箱 ----------
+const lbIndex = ref(-1)
+function openLightboxByPhoto(photo) {
+  const idx = globalPhotoIndex(photo.id)
+  if (idx >= 0) lbIndex.value = idx
+}
+
+// ---------- 站长：新建 / 编辑 / 删除相册 ----------
 const formOpen = ref(false)
 const editingId = ref(0)
-const form = ref({ title: '', description: '', pinned: false })
+const form = ref({ title: '', description: '' })
 const savingForm = ref(false)
 
 function openCreate() {
   editingId.value = 0
-  form.value = { title: '', description: '', pinned: !pinned.value }
+  form.value = { title: '', description: '' }
   formOpen.value = true
 }
 function openEdit(a) {
   editingId.value = a.id
-  form.value = { title: a.title || '', description: a.description || '', pinned: !!a.pinned }
+  form.value = { title: a.title || '', description: a.description || '' }
   formOpen.value = true
 }
 async function submitForm() {
@@ -127,7 +200,7 @@ async function submitForm() {
       toast.success('相册已创建')
     }
     formOpen.value = false
-    await load()
+    await loadAll()
   } catch (e) {
     toast.error(e.message || '保存失败')
   } finally {
@@ -135,31 +208,43 @@ async function submitForm() {
   }
 }
 
-async function pinAlbum(a, pin) {
-  try {
-    await api.adminUpdateAlbum(a.id, { pinned: pin })
-    toast.success(pin ? `已置顶「${a.title}」` : '已取消置顶')
-    await load()
-  } catch (e) {
-    toast.error(e.message || '操作失败')
-  }
-}
-
 async function deleteAlbum(a) {
-  if (!confirm(`确定删除相册「${a.title}」及其中的全部照片吗？此操作无法撤销。`)) return
+  if (!confirm(`确定删除相册「${a.title}」及其全部照片吗？此操作无法撤销。`)) return
   try {
     await api.adminDeleteAlbum(a.id)
     toast.success('相册已删除')
-    await load()
+    await loadAll()
   } catch (e) {
     toast.error(e.message || '删除失败')
   }
 }
 
-// ---------- 站长：上传照片 ----------
+// ---------- 站长：上传照片（可指定目标相册） ----------
+const uploadPickerOpen = ref(false)
+const selectedUploadAlbumId = ref(0)
 const uploadTarget = ref(null)
-function openUpload(a) {
+
+function openUploadFor(a) {
   uploadTarget.value = a
+}
+function openQuickUpload() {
+  if (!albums.value.length) {
+    toast.info('请先创建一个相册')
+    openCreate()
+    return
+  }
+  if (albums.value.length === 1) {
+    uploadTarget.value = albums.value[0]
+    return
+  }
+  selectedUploadAlbumId.value = albums.value[0].id
+  uploadPickerOpen.value = true
+}
+function confirmPickUploadAlbum() {
+  const hit = albums.value.find((a) => a.id === selectedUploadAlbumId.value)
+  if (!hit) return
+  uploadPickerOpen.value = false
+  uploadTarget.value = hit
 }
 
 function goAlbum(id) {
@@ -170,157 +255,222 @@ function goAlbum(id) {
 <template>
   <section class="section albums-page">
     <div class="albums-wrap">
-      <!-- 页头 -->
+      <!-- 顶部栏：标题 + 布局切换（日期式 / 相册式） + 站长操作 -->
       <header class="albums-head">
-        <div>
+        <div class="head-left">
           <h2 class="section-title"><span class="title-bar"></span> 相册 <span class="page-sub">Albums</span></h2>
-          <p class="page-desc">用时间轴定格光影与日常片段；点进相册可查看完整照片、活跃度热力图与评论互动。</p>
+          <p class="page-desc">
+            {{ layoutMode === 'date' ? '按日期主轴记录来自不同相册的每一组瞬间，可点赞与评论互动。' : '按相册浏览完整主题，点进相册按日期查看全部照片。' }}
+          </p>
         </div>
-        <button v-if="isAdmin" class="btn-sm" type="button" @click="openCreate">
-          ＋ 新建相册
-        </button>
+
+        <div class="head-right">
+          <div
+            class="layout-switch"
+            :class="{ 'is-albums': layoutMode === 'albums' }"
+            role="tablist"
+            aria-label="相册布局切换"
+          >
+            <span class="layout-thumb" aria-hidden="true"></span>
+            <button
+              type="button"
+              role="tab"
+              title="日期式布局"
+              aria-label="日期式布局"
+              :aria-selected="layoutMode === 'date'"
+              :class="{ on: layoutMode === 'date' }"
+              @click="layoutMode = 'date'"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="3" x2="12" y2="21" /><circle cx="12" cy="7" r="2" /><circle cx="12" cy="17" r="2" /><line x1="4" y1="7" x2="8" y2="7" /><line x1="16" y1="17" x2="20" y2="17" /></svg>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              title="相册式布局"
+              aria-label="相册式布局"
+              :aria-selected="layoutMode === 'albums'"
+              :class="{ on: layoutMode === 'albums' }"
+              @click="layoutMode = 'albums'"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="8" height="7" rx="1.5" /><rect x="13" y="4" width="8" height="7" rx="1.5" /><rect x="3" y="13" width="8" height="7" rx="1.5" /><rect x="13" y="13" width="8" height="7" rx="1.5" /></svg>
+            </button>
+          </div>
+
+          <div v-if="isAdmin" class="admin-btns">
+            <button class="btn-sm ghost" type="button" @click="openQuickUpload">＋ 上传照片</button>
+            <button class="btn-sm" type="button" @click="openCreate">＋ 新建相册</button>
+          </div>
+        </div>
       </header>
 
-      <div v-if="loading" class="albums-state">加载中…</div>
-      <div v-else-if="error" class="albums-state is-error">{{ error }}</div>
+      <!-- ================= 模式 A：日期主轴式布局（按组左右交叉，极简无卡片） ================= -->
+      <div v-if="layoutMode === 'date'" class="date-view">
+        <div v-if="timelineLoading" class="albums-state">加载中…</div>
+        <div v-else-if="timelineError" class="albums-state is-error">{{ timelineError }}</div>
+        <div v-else-if="!batches.length" class="albums-empty">
+          <p>时间轴上还没有照片记录～</p>
+          <div v-if="isAdmin" class="empty-acts">
+            <button class="btn-sm" type="button" @click="openQuickUpload">上传第一组照片</button>
+          </div>
+        </div>
 
-      <div v-else-if="!pinned && !others.length" class="albums-empty">
-        <p>还没有创建任何相册～</p>
-        <button v-if="isAdmin" class="btn-sm" type="button" @click="openCreate">创建第一个相册</button>
+        <template v-else>
+          <div class="axis-wrap" :class="{ 'has-more': batchHasMore }">
+            <article
+              v-for="(g, idx) in batches"
+              :key="g.id"
+              class="axis-row"
+              :class="idx % 2 === 0 ? 'is-left' : 'is-right'"
+            >
+              <!-- 照片组内容侧：组描述（类似说说） + 拼图（超过 4 张以 +N 省略） + 来源/点赞/评论 -->
+              <div class="axis-content">
+                <p v-if="g.description" class="axis-cap">{{ g.description }}</p>
+
+                <div
+                  class="axis-collage"
+                  :class="'c-' + Math.min((g.photos || []).length, MAX_GROUP_SHOW)"
+                >
+                  <div
+                    v-for="(p, pi) in (g.photos || []).slice(0, MAX_GROUP_SHOW)"
+                    :key="p.id"
+                    class="axis-tile"
+                    :title="p.name || ''"
+                    @click="openLightboxByPhoto(p)"
+                  >
+                    <img :src="p.url" :alt="p.name || g.description || g.albumTitle" loading="lazy" />
+                    <span v-if="p.name && !(pi === MAX_GROUP_SHOW - 1 && g.photos.length > MAX_GROUP_SHOW)" class="axis-photo-name">
+                      {{ p.name }}
+                    </span>
+                    <div
+                      v-if="pi === MAX_GROUP_SHOW - 1 && g.photos.length > MAX_GROUP_SHOW"
+                      class="axis-more-overlay"
+                    >
+                      +{{ g.photos.length - MAX_GROUP_SHOW }}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="axis-meta">
+                  <router-link :to="`/albums/${g.albumId}`" class="axis-source">
+                    来自 · {{ g.albumTitle }}<span v-if="g.photos.length > 1" class="axis-batch-cnt">（{{ g.photos.length }} 张）</span>
+                  </router-link>
+
+                  <div class="axis-acts">
+                    <button
+                      class="axis-act"
+                      :class="{ on: g.liked }"
+                      type="button"
+                      @click="toggleBatchLike(g)"
+                    >
+                      <svg viewBox="0 0 24 24" width="13" height="13" :fill="g.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>
+                      {{ g.likes || 0 }}
+                    </button>
+                    <button
+                      class="axis-act"
+                      :class="{ active: openComments[g.id] }"
+                      type="button"
+                      @click="toggleComments(g.id)"
+                    >
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+                      {{ g.comments || 0 }}
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 展开的这组照片评论区（极简紧凑形态） -->
+                <div v-if="openComments[g.id]" class="batch-comments">
+                  <CommentSection :batch-id="g.id" compact />
+                </div>
+              </div>
+
+              <!-- 中央时间轴节点 -->
+              <div class="axis-node" aria-hidden="true">
+                <span class="axis-dot"></span>
+              </div>
+
+              <!-- 对侧极简日期标注 -->
+              <div class="axis-date">
+                <span class="axis-date-main">{{ fmtDateParts(g.takenAt).date }}</span>
+                <span class="axis-date-hm">{{ fmtDateParts(g.takenAt).hm }}</span>
+              </div>
+            </article>
+          </div>
+
+          <!-- 日期轴过长时的简约省略与下拉展开按钮 -->
+          <div v-if="batchHasMore" class="axis-more-wrap">
+            <div class="axis-ellipsis" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <button
+              class="axis-more-btn"
+              type="button"
+              :disabled="timelineMoreLoading"
+              @click="loadTimeline(false)"
+            >
+              <span>{{ timelineMoreLoading ? '加载中…' : `展开更多内容（还有 ${remainingCount} 组）` }}</span>
+              <svg v-if="!timelineMoreLoading" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+          </div>
+          <div v-else class="axis-end">
+            <span class="axis-end-dot"></span>
+            <span>已展示全部 {{ batchTotal }} 组记录</span>
+          </div>
+        </template>
       </div>
 
-      <!-- 主体：有置顶相册时采用「左置顶时间轴预览 + 右空余区域其他相册」；无置顶时平铺全部相册 -->
-      <div v-else class="albums-layout" :class="{ 'has-pinned': !!pinned }">
-        <!-- ① 置顶相册（部分内容预览，时间轴布局） -->
-        <article v-if="pinned" class="pinned-col">
-          <div class="pinned-card">
-            <div class="pinned-top">
-              <div class="pinned-title-row">
-                <span class="pin-badge">置顶相册</span>
-                <router-link :to="`/albums/${pinned.id}`" class="pinned-title">{{ pinned.title }}</router-link>
-              </div>
-              <p v-if="pinned.description" class="pinned-desc">{{ pinned.description }}</p>
+      <!-- ================= 模式 B：相册式布局（极简展示所有相册） ================= -->
+      <div v-else class="albums-view">
+        <div v-if="albumsLoading" class="albums-state">加载中…</div>
+        <div v-else-if="albumsError" class="albums-state is-error">{{ albumsError }}</div>
+        <div v-else-if="!albums.length" class="albums-empty">
+          <p>还没有创建任何相册～</p>
+          <button v-if="isAdmin" class="btn-sm" type="button" @click="openCreate">创建第一个相册</button>
+        </div>
 
-              <div class="pinned-meta">
-                <span class="meta-chip">{{ pinned.photoCount }} 张照片</span>
-                <button class="meta-act" :class="{ on: pinned.liked }" type="button" @click="toggleAlbumLike(pinned)">
-                  <svg viewBox="0 0 24 24" width="14" height="14" :fill="pinned.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>
-                  {{ pinned.likes || 0 }}
+        <div v-else class="album-grid">
+          <article
+            v-for="a in albums"
+            :key="a.id"
+            class="album-tile"
+            @click="goAlbum(a.id)"
+          >
+            <div class="album-cover">
+              <img v-if="a.cover" :src="a.cover" :alt="a.title" loading="lazy" />
+              <div v-else class="album-cover-empty">
+                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M21 16l-5-5-6 6" /></svg>
+                <span>暂无照片</span>
+              </div>
+              <span class="album-count">{{ a.photoCount }}P</span>
+            </div>
+
+            <div class="album-info">
+              <div class="album-title-row">
+                <h4>{{ a.title }}</h4>
+                <span class="album-date">{{ fmtDateParts(a.updatedAt || a.createdAt).ym }}</span>
+              </div>
+              <p v-if="a.description" class="album-desc">{{ a.description }}</p>
+
+              <div class="album-foot" @click.stop>
+                <button class="meta-act" :class="{ on: a.liked }" type="button" @click="toggleAlbumLike(a)">
+                  <svg viewBox="0 0 24 24" width="13" height="13" :fill="a.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>
+                  {{ a.likes || 0 }}
                 </button>
-                <router-link :to="`/albums/${pinned.id}#comments`" class="meta-act">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                  {{ pinned.comments || 0 }}
-                </router-link>
+                <span class="meta-act static">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+                  {{ a.comments || 0 }}
+                </span>
 
                 <span class="meta-spacer"></span>
 
                 <template v-if="isAdmin">
-                  <button class="mini-btn" type="button" @click="openUpload(pinned)">上传照片</button>
-                  <button class="mini-btn" type="button" @click="openEdit(pinned)">编辑</button>
-                  <button class="mini-btn" type="button" @click="pinAlbum(pinned, false)">取消置顶</button>
+                  <button class="mini-link" type="button" @click="openUploadFor(a)">上传</button>
+                  <button class="mini-link" type="button" @click="openEdit(a)">编辑</button>
+                  <button class="mini-link danger" type="button" @click="deleteAlbum(a)">删除</button>
                 </template>
-                <router-link :to="`/albums/${pinned.id}`" class="open-full-btn">
-                  查看完整相册 →
-                </router-link>
               </div>
             </div>
-
-            <!-- 侧面时间戳 + 照片上方描述 + 照片主体 -->
-            <div v-if="pinnedPhotos.length" class="tl-list">
-              <div v-for="(p, idx) in pinnedPhotos" :key="p.id" class="tl-item">
-                <div class="tl-time">
-                  <span class="tl-day">{{ splitTime(p.takenAt).day }}</span>
-                  <span class="tl-ym">{{ splitTime(p.takenAt).ym }}</span>
-                  <span class="tl-hm">{{ splitTime(p.takenAt).hm }}</span>
-                </div>
-                <div class="tl-rail" aria-hidden="true">
-                  <span class="tl-dot"></span>
-                </div>
-                <div class="tl-body">
-                  <p v-if="p.caption" class="tl-cap">{{ p.caption }}</p>
-                  <div class="tl-photo-box" @click="openLightbox(idx)">
-                    <img :src="p.url" :alt="p.caption || pinned.title" loading="lazy" />
-                  </div>
-                  <div class="tl-photo-foot">
-                    <button
-                      class="photo-like"
-                      :class="{ on: p.liked }"
-                      type="button"
-                      @click.stop="togglePhotoLike(p)"
-                    >
-                      <svg viewBox="0 0 24 24" width="14" height="14" :fill="p.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>
-                      {{ p.likes || 0 }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div v-else class="pinned-no-photo">
-              <span>这个置顶相册还没有照片</span>
-              <button v-if="isAdmin" class="btn-sm" type="button" @click="openUpload(pinned)">立即上传照片</button>
-            </div>
-
-            <!-- 底部跳转完整相册入口 -->
-            <router-link :to="`/albums/${pinned.id}`" class="pinned-more">
-              <span v-if="pinnedMoreCount > 0">还有 {{ pinnedMoreCount }} 张照片未展开 · 查看完整相册与活跃度热力图 →</span>
-              <span v-else>进入完整相册 · 查看活跃度热力图、切换网格视图与评论 →</span>
-            </router-link>
-          </div>
-        </article>
-
-        <!-- ② 空余区域：其他相册 -->
-        <aside class="others-col">
-          <div v-if="pinned" class="others-head">
-            <h3><span class="title-bar"></span>其他相册</h3>
-            <span class="others-count">{{ others.length }}</span>
-          </div>
-
-          <div v-if="!others.length && pinned" class="others-empty">
-            暂无其他相册
-          </div>
-
-          <div v-else class="others-grid">
-            <article
-              v-for="a in others"
-              :key="a.id"
-              class="album-card"
-              @click="goAlbum(a.id)"
-            >
-              <div class="album-cover">
-                <img v-if="a.cover" :src="a.cover" :alt="a.title" loading="lazy" />
-                <div v-else class="album-cover-empty">
-                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M21 16l-5-5-6 6" /></svg>
-                  <span>暂无封面</span>
-                </div>
-                <span class="album-count-badge">{{ a.photoCount }}P</span>
-              </div>
-
-              <div class="album-card-body">
-                <h4 class="album-card-title">{{ a.title }}</h4>
-                <p v-if="a.description" class="album-card-desc">{{ a.description }}</p>
-
-                <div class="album-card-foot" @click.stop>
-                  <button class="meta-act" :class="{ on: a.liked }" type="button" @click="toggleAlbumLike(a)">
-                    <svg viewBox="0 0 24 24" width="13" height="13" :fill="a.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>
-                    {{ a.likes || 0 }}
-                  </button>
-                  <span class="meta-act static">
-                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                    {{ a.comments || 0 }}
-                  </span>
-
-                  <span class="meta-spacer"></span>
-
-                  <template v-if="isAdmin">
-                    <button class="mini-btn" type="button" title="设为置顶相册" @click="pinAlbum(a, true)">置顶</button>
-                    <button class="mini-btn danger" type="button" title="删除相册" @click="deleteAlbum(a)">删除</button>
-                  </template>
-                </div>
-              </div>
-            </article>
-          </div>
-        </aside>
+          </article>
+        </div>
       </div>
     </div>
 
@@ -339,10 +489,6 @@ function goAlbum(id) {
             <span>相册简介（可选）</span>
             <textarea v-model="form.description" rows="3" maxlength="600" placeholder="记录这个相册的主题或心情…" />
           </label>
-          <label class="pin-check">
-            <input v-model="form.pinned" type="checkbox" />
-            <span>设为置顶相册（在相册首页主区域展示部分内容）</span>
-          </label>
 
           <div class="modal-foot">
             <button class="btn-sm ghost" type="button" @click="formOpen = false">取消</button>
@@ -354,18 +500,44 @@ function goAlbum(id) {
       </div>
     </transition>
 
+    <!-- 选择上传目标相册弹窗（有多个相册时） -->
+    <transition name="fade">
+      <div v-if="uploadPickerOpen" class="modal-mask" @click.self="uploadPickerOpen = false">
+        <div class="modal-card">
+          <button class="modal-close" type="button" @click="uploadPickerOpen = false">✕</button>
+          <h3>选择要上传到的相册</h3>
+          <div class="pick-list">
+            <label
+              v-for="a in albums"
+              :key="a.id"
+              class="pick-opt"
+              :class="{ on: selectedUploadAlbumId === a.id }"
+            >
+              <input v-model="selectedUploadAlbumId" type="radio" :value="a.id" />
+              <span class="pick-name">{{ a.title }}</span>
+              <span class="pick-cnt">{{ a.photoCount }}P</span>
+            </label>
+          </div>
+          <div class="modal-foot">
+            <button class="btn-sm ghost" type="button" @click="uploadPickerOpen = false">取消</button>
+            <button class="btn-sm" type="button" @click="confirmPickUploadAlbum">下一步</button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
     <!-- 上传照片弹窗（仅站长） -->
     <AlbumPhotoModal
       :open="!!uploadTarget"
       :album-id="uploadTarget?.id || 0"
       :album-title="uploadTarget?.title || ''"
       @close="uploadTarget = null"
-      @uploaded="load"
+      @uploaded="loadAll"
     />
 
     <!-- 大图灯箱 -->
     <AlbumLightbox
-      :photos="pinnedPhotos"
+      :photos="allTimelinePhotos"
       :index="lbIndex"
       @close="lbIndex = -1"
       @change="lbIndex = $event"
@@ -375,16 +547,19 @@ function goAlbum(id) {
 </template>
 
 <style scoped>
-.albums-page { min-height: 76vh; }
-.albums-wrap { max-width: 1200px; margin: 0 auto; }
+.albums-page { min-height: 78vh; }
+.albums-wrap { max-width: 1080px; margin: 0 auto; }
 
+/* ---------- 顶栏 ---------- */
 .albums-head {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 24px;
+  padding-bottom: 22px;
+  margin-bottom: 34px;
+  border-bottom: 1px solid var(--border);
 }
 .albums-head .section-title { margin-bottom: 6px; }
 .page-sub {
@@ -393,7 +568,58 @@ function goAlbum(id) {
   color: var(--accent-ink);
   margin-left: 6px;
 }
-.page-desc { color: var(--text-dim); font-size: 14px; }
+.page-desc { color: var(--text-dim); font-size: 13.5px; }
+
+.head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.admin-btns { display: flex; align-items: center; gap: 8px; }
+
+.layout-switch {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 32px 32px;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 5%, var(--card));
+}
+.layout-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 32px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.layout-switch.is-albums .layout-thumb {
+  transform: translateX(32px);
+}
+.layout-switch button {
+  position: relative;
+  z-index: 1;
+  width: 32px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  padding: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.18s ease;
+}
+.layout-switch button:hover:not(.on) { color: var(--accent-ink); }
+.layout-switch button.on { color: #fff; }
 
 .albums-state,
 .albums-empty {
@@ -404,305 +630,331 @@ function goAlbum(id) {
   flex-direction: column;
   align-items: center;
   gap: 14px;
+  font-size: 14px;
 }
 .albums-state.is-error { color: #e5484d; }
 
-/* ---------- 主体双栏布局：有置顶时左主右辅；无置顶时全宽平铺 ---------- */
-.albums-layout.has-pinned {
+/* ============================================================
+   模式 A：中央日期主轴（左右交叉，极简无卡片）
+   ============================================================ */
+.axis-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 44px;
+  padding: 6px 0 16px;
+}
+.axis-wrap::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  bottom: 0;
+  width: 1.5px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 45%, var(--border)) 0%,
+    var(--border) 88%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.axis-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(290px, 1fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr);
   align-items: start;
 }
 
-/* ---------- 置顶相册卡片 ---------- */
-.pinned-card {
-  background: var(--card);
-  border: 1px solid var(--glass-border);
-  border-radius: 16px;
-  box-shadow: var(--shadow);
-  overflow: hidden;
-}
-.pinned-top {
-  padding: 22px 24px 18px;
-  border-bottom: 1px solid var(--border);
-  background: radial-gradient(
-    ellipse 70% 90% at 10% 0%,
-    color-mix(in srgb, var(--accent) 10%, transparent),
-    transparent 70%
-  );
-}
-.pinned-title-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-.pin-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-.pinned-title {
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--text);
-  line-height: 1.35;
-}
-.pinned-title:hover { color: var(--accent-ink); text-decoration: none; }
-.pinned-desc {
-  color: var(--text-dim);
-  font-size: 14px;
-  line-height: 1.75;
-  margin-bottom: 14px;
-}
-
-.pinned-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.meta-chip {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--accent-ink);
-  background: var(--accent-soft);
-  padding: 3px 10px;
-  border-radius: 999px;
-}
-.meta-act {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: none;
-  background: transparent;
-  color: var(--text-dim);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease;
-}
-.meta-act:hover:not(.static) { background: var(--accent-soft); color: var(--accent-ink); text-decoration: none; }
-.meta-act.static { cursor: default; }
-.meta-act.on { color: #e5484d; }
-.meta-spacer { flex: 1; }
-
-.mini-btn {
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-dim);
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-.mini-btn:hover { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
-.mini-btn.danger:hover { border-color: #e5484d; color: #e5484d; background: rgba(229, 72, 77, 0.08); }
-
-.open-full-btn {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-size: 12.5px;
-  font-weight: 600;
-  transition: background 0.18s ease, color 0.18s ease;
-}
-.open-full-btn:hover { background: var(--accent-fill); color: var(--on-accent); text-decoration: none; }
-
-/* ---------- 侧面时间戳 + 描述在上 + 照片主体 ---------- */
-.tl-list {
-  padding: 24px 24px 12px;
-  display: flex;
-  flex-direction: column;
-}
-.tl-item {
-  display: grid;
-  grid-template-columns: 84px 20px minmax(0, 1fr);
-  gap: 0 12px;
-  padding-bottom: 28px;
-}
-.tl-item:last-child { padding-bottom: 8px; }
-
-.tl-time {
-  display: flex;
-  flex-direction: column;
+.axis-row.is-left .axis-content {
+  grid-column: 1;
+  grid-row: 1;
   align-items: flex-end;
   text-align: right;
-  padding-top: 2px;
-  font-family: var(--font-mono);
-  line-height: 1.25;
 }
-.tl-day { font-size: 1.4rem; font-weight: 700; color: var(--accent-ink); }
-.tl-ym { font-size: 11.5px; color: var(--text-dim); margin-top: 2px; }
-.tl-hm { font-size: 11px; color: var(--text-dim); opacity: 0.78; margin-top: 2px; }
+.axis-row.is-left .axis-node { grid-column: 2; grid-row: 1; }
+.axis-row.is-left .axis-date {
+  grid-column: 3;
+  grid-row: 1;
+  align-items: flex-start;
+  text-align: left;
+  padding-left: 4px;
+}
 
-.tl-rail {
-  position: relative;
+.axis-row.is-right .axis-date {
+  grid-column: 1;
+  grid-row: 1;
+  align-items: flex-end;
+  text-align: right;
+  padding-right: 4px;
+}
+.axis-row.is-right .axis-node { grid-column: 2; grid-row: 1; }
+.axis-row.is-right .axis-content {
+  grid-column: 3;
+  grid-row: 1;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.axis-node {
   display: flex;
   justify-content: center;
+  padding-top: 8px;
 }
-.tl-rail::before {
-  content: "";
-  position: absolute;
-  top: 10px;
-  bottom: -28px;
-  width: 2px;
-  background: color-mix(in srgb, var(--accent) 22%, var(--border));
-}
-.tl-item:last-child .tl-rail::before { bottom: 0; }
-.tl-dot {
+.axis-dot {
   position: relative;
   z-index: 1;
-  width: 10px;
-  height: 10px;
-  margin-top: 7px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
+  background: var(--bg);
+  border: 2px solid var(--accent);
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+.axis-row:hover .axis-dot {
   background: var(--accent);
-  box-shadow: 0 0 0 4px var(--accent-soft);
+  transform: scale(1.25);
 }
 
-.tl-body { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.tl-cap {
+.axis-date {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+  font-family: var(--font-mono);
+}
+.axis-date-main {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.04em;
+}
+.axis-date-hm {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  opacity: 0.78;
+}
+
+.axis-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.axis-cap {
+  margin: 0;
   font-size: 14.5px;
   line-height: 1.7;
   color: var(--text);
-  margin: 0;
+  max-width: 440px;
   white-space: pre-wrap;
+  word-break: break-word;
 }
-.tl-photo-box {
-  border-radius: 12px;
+
+/* 同批照片拼图：1 张大图，2 张双列，3 张三列，4+ 张 2×2 并在末格叠加 +N */
+.axis-collage {
+  width: min(440px, 100%);
+  display: grid;
+  gap: 5px;
+  border-radius: 10px;
   overflow: hidden;
-  border: 1px solid var(--glass-border);
+}
+.axis-collage.c-1 { grid-template-columns: 1fr; }
+.axis-collage.c-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.axis-collage.c-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.axis-collage.c-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.axis-tile {
+  position: relative;
+  overflow: hidden;
   background: var(--bg-alt);
   cursor: zoom-in;
 }
-.tl-photo-box img {
+.axis-collage.c-1 .axis-tile img {
   width: 100%;
-  max-height: 440px;
+  max-height: 360px;
   object-fit: cover;
   display: block;
-  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.tl-photo-box:hover img { transform: scale(1.025); }
+.axis-collage:not(.c-1) .axis-tile { aspect-ratio: 4 / 3; }
+.axis-collage.c-3 .axis-tile { aspect-ratio: 1 / 1; }
+.axis-collage:not(.c-1) .axis-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.axis-tile:hover img { transform: scale(1.04); }
 
-.tl-photo-foot { display: flex; align-items: center; justify-content: flex-end; }
-.photo-like {
+/* 单张图片名称：底部极淡渐变小标签（有命名时显示） */
+.axis-photo-name {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 14px 8px 5px;
+  background: linear-gradient(180deg, transparent, rgba(10, 14, 22, 0.62));
+  color: #fff;
+  font-size: 11.5px;
+  line-height: 1.3;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.axis-more-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 18, 28, 0.56);
+  backdrop-filter: blur(2px);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  transition: background 0.18s ease;
+}
+.axis-tile:hover .axis-more-overlay { background: rgba(12, 18, 28, 0.68); }
+
+.axis-batch-cnt { opacity: 0.8; }
+
+.axis-meta {
+  width: min(440px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 2px;
+}
+.axis-row.is-left .axis-meta { flex-direction: row-reverse; }
+.axis-source {
+  font-size: 12px;
+  color: var(--text-dim);
+  transition: color 0.16s ease;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.axis-source:hover { color: var(--accent-ink); text-decoration: none; }
+
+.axis-acts {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.axis-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: none;
   background: transparent;
   color: var(--text-dim);
   font-family: var(--font-mono);
   font-size: 12px;
-  padding: 4px 10px;
+  padding: 3px 7px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: color 0.16s ease, background 0.16s ease;
 }
-.photo-like:hover { background: var(--accent-soft); color: var(--accent-ink); }
-.photo-like.on { color: #e5484d; background: rgba(229, 72, 77, 0.08); }
+.axis-act:hover,
+.axis-act.active { color: var(--accent-ink); background: var(--accent-soft); }
+.axis-act.on { color: #e5484d; }
 
-.pinned-no-photo {
-  padding: 44px 20px;
+/* 展开的照片组评论区（无厚重卡片框，强制左对齐） */
+.batch-comments {
+  width: min(440px, 100%);
+  text-align: left;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.axis-more-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  color: var(--text-dim);
-  font-size: 13.5px;
+  margin-top: 6px;
 }
-
-.pinned-more {
-  display: block;
-  text-align: center;
-  padding: 14px 20px;
-  border-top: 1px dashed var(--border);
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
-  color: var(--accent-ink);
-  font-size: 13.5px;
-  font-weight: 600;
-  transition: background 0.18s ease;
-}
-.pinned-more:hover {
-  background: var(--accent-soft);
-  text-decoration: none;
-}
-
-/* ---------- 右侧空余区域：其他相册 ---------- */
-.others-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-}
-.others-head h3 {
-  display: flex;
-  align-items: center;
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-.others-count {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--accent-ink);
-  background: var(--accent-soft);
-  padding: 2px 9px;
-  border-radius: 999px;
-}
-.others-empty {
-  padding: 28px 16px;
-  text-align: center;
-  color: var(--text-dim);
-  font-size: 13px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-}
-
-.others-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 18px;
-}
-.albums-layout.has-pinned .others-grid {
-  grid-template-columns: 1fr;
-}
-
-.album-card {
-  background: var(--card);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  overflow: hidden;
-  cursor: pointer;
+.axis-ellipsis {
   display: flex;
   flex-direction: column;
-  transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+  align-items: center;
+  gap: 5px;
 }
-.album-card:hover {
-  transform: translateY(-4px);
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-border));
-  box-shadow: var(--shadow-hover);
+.axis-ellipsis span {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+.axis-more-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 20px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+}
+.axis-more-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.axis-more-btn:disabled { opacity: 0.55; cursor: default; }
+
+.axis-end {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+  opacity: 0.75;
+}
+.axis-end-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border);
+}
+
+/* ============================================================
+   模式 B：相册式布局
+   ============================================================ */
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 28px 22px;
+}
+.album-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
 }
 .album-cover {
   position: relative;
   aspect-ratio: 16 / 10;
-  background: var(--bg-alt);
+  border-radius: 12px;
   overflow: hidden;
+  background: var(--bg-alt);
 }
 .album-cover img {
   width: 100%;
@@ -711,7 +963,7 @@ function goAlbum(id) {
   display: block;
   transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.album-card:hover .album-cover img { transform: scale(1.05); }
+.album-tile:hover .album-cover img { transform: scale(1.04); }
 .album-cover-empty {
   width: 100%;
   height: 100%;
@@ -723,30 +975,35 @@ function goAlbum(id) {
   color: var(--text-dim);
   font-size: 12px;
 }
-.album-count-badge {
+.album-count {
   position: absolute;
   right: 10px;
   bottom: 10px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(12, 18, 28, 0.65);
+  background: rgba(12, 18, 28, 0.6);
   backdrop-filter: blur(6px);
   color: #fff;
   font-family: var(--font-mono);
   font-size: 11.5px;
-  font-weight: 600;
 }
 
-.album-card-body {
-  padding: 14px 16px 14px;
+.album-info { display: flex; flex-direction: column; gap: 4px; padding: 0 2px; }
+.album-title-row {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  flex: 1;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
 }
-.album-card-title { font-size: 15px; font-weight: 700; color: var(--text); }
-.album-card:hover .album-card-title { color: var(--accent-ink); }
-.album-card-desc {
+.album-title-row h4 {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text);
+  transition: color 0.16s ease;
+}
+.album-tile:hover .album-title-row h4 { color: var(--accent-ink); }
+.album-date { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); flex-shrink: 0; }
+.album-desc {
   font-size: 13px;
   color: var(--text-dim);
   line-height: 1.6;
@@ -755,50 +1012,95 @@ function goAlbum(id) {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.album-card-foot {
-  margin-top: auto;
-  padding-top: 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 
-.pin-check {
+.album-foot {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13.5px;
-  color: var(--text);
-  margin: 6px 0 18px;
+  padding-top: 4px;
+}
+.meta-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 2px 4px;
   cursor: pointer;
 }
-.pin-check input { accent-color: var(--accent); width: 16px; height: 16px; }
-.modal-foot { display: flex; justify-content: flex-end; gap: 10px; }
-
-@media (max-width: 1020px) {
-  .albums-layout.has-pinned { grid-template-columns: 1fr; }
-  .albums-layout.has-pinned .others-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.meta-act:hover:not(.static) { color: var(--accent-ink); }
+.meta-act.static { cursor: default; }
+.meta-act.on { color: #e5484d; }
+.meta-spacer { flex: 1; }
+.mini-link {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
 }
-@media (max-width: 640px) {
-  .albums-page { padding: 20px 14px 36px; }
-  .albums-head { margin-bottom: 16px; gap: 10px; }
+.mini-link:hover { color: var(--accent-ink); background: var(--accent-soft); }
+.mini-link.danger:hover { color: #e5484d; background: rgba(229, 72, 77, 0.08); }
+
+.modal-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.pick-list { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; }
+.pick-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.pick-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.pick-opt input { accent-color: var(--accent); }
+.pick-name { flex: 1; font-size: 14px; font-weight: 600; color: var(--text); }
+.pick-cnt { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); }
+
+@media (max-width: 760px) {
+  .albums-page { padding: 20px 14px 40px; }
+  .albums-head { margin-bottom: 24px; padding-bottom: 16px; }
   .albums-head .section-title { font-size: 1.3rem; }
-  .page-desc { font-size: 13px; }
-  .pinned-card { border-radius: 14px; }
-  .pinned-top { padding: 16px 14px 14px; }
-  .pinned-title { font-size: 1.15rem; }
-  .pinned-meta { gap: 6px; }
-  .meta-spacer { display: none; }
-  .open-full-btn { margin-left: auto; font-size: 12px; padding: 4px 10px; }
-  .tl-list { padding: 16px 12px 8px; }
-  .tl-item { grid-template-columns: 54px 14px minmax(0, 1fr); gap: 0 8px; padding-bottom: 22px; }
-  .tl-day { font-size: 1.1rem; }
-  .tl-ym { font-size: 10.5px; }
-  .tl-hm { font-size: 10px; }
-  .tl-cap { font-size: 14px; }
-  .tl-photo-box img { max-height: 300px; }
-  .pinned-more { font-size: 12.5px; padding: 12px 14px; }
-  .others-grid,
-  .albums-layout.has-pinned .others-grid { grid-template-columns: 1fr; gap: 14px; }
+  .head-right { width: 100%; justify-content: space-between; }
+
+  .axis-wrap { gap: 30px; }
+  .axis-wrap::before { left: 9px; transform: none; }
+  .axis-row {
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 4px 12px;
+  }
+  .axis-row.is-left .axis-node,
+  .axis-row.is-right .axis-node {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    padding-top: 4px;
+  }
+  .axis-row.is-left .axis-date,
+  .axis-row.is-right .axis-date {
+    grid-column: 2;
+    grid-row: 1;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    text-align: left;
+    padding: 0;
+  }
+  .axis-row.is-left .axis-content,
+  .axis-row.is-right .axis-content {
+    grid-column: 2;
+    grid-row: 2;
+    align-items: flex-start;
+    text-align: left;
+  }
+  .axis-row.is-left .axis-meta { flex-direction: row; }
+  .axis-collage.c-1 .axis-tile img { max-height: 280px; }
+
+  .album-grid { grid-template-columns: 1fr; gap: 22px; }
 }
 </style>

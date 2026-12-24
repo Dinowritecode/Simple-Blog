@@ -154,17 +154,23 @@ export const api = {
 
   // ---------- 相册（浏览/点赞公开，评论需登录，创建/上传仅限站长） ----------
   listAlbums: () => request('/albums'),
+  listAlbumTimeline: (params) => request('/albums/timeline' + qs(params)),
   getAlbum: (id) => request(`/albums/${id}`),
   likeAlbum: (id) => request(`/albums/${id}/like`, { method: 'POST' }),
+  likeAlbumBatch: (batchId) => request(`/albums/batches/${batchId}/like`, { method: 'POST' }),
   likeAlbumPhoto: (photoId) => request(`/albums/photos/${photoId}/like`, { method: 'POST' }),
   listAlbumComments: (id) => request(`/albums/${id}/comments`),
   createAlbumComment: (id, data) =>
     request(`/albums/${id}/comments`, { method: 'POST', body: JSON.stringify(data) }),
+  listBatchComments: (batchId) => request(`/albums/batches/${batchId}/comments`),
+  createBatchComment: (batchId, data) =>
+    request(`/albums/batches/${batchId}/comments`, { method: 'POST', body: JSON.stringify(data) }),
   adminCreateAlbum: (data) => request('/admin/albums', { method: 'POST', body: JSON.stringify(data) }),
   adminUpdateAlbum: (id, data) => request(`/admin/albums/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   adminDeleteAlbum: (id) => request(`/admin/albums/${id}`, { method: 'DELETE' }),
-  adminAddAlbumPhotos: (id, photos) =>
-    request(`/admin/albums/${id}/photos`, { method: 'POST', body: JSON.stringify({ photos }) }),
+  adminAddAlbumPhotos: (id, payload) =>
+    request(`/admin/albums/${id}/photos`, { method: 'POST', body: JSON.stringify(payload) }),
+  adminDeleteAlbumBatch: (batchId) => request(`/admin/albums/batches/${batchId}`, { method: 'DELETE' }),
   adminDeleteAlbumPhoto: (photoId) => request(`/admin/albums/photos/${photoId}`, { method: 'DELETE' }),
 
   // ---------- 管理：文章 ----------

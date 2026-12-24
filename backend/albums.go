@@ -1,16 +1,17 @@
 package main
 
 // ============================================================
-// albums.go —— 相册功能
+// albums.go —— 相册与照片组（Batch）功能
+//
+// 数据模型：
+//   · album          相册（标题 / 简介 / 封面 / 点赞 / 评论）
+//   · album_batches  一组上传的照片（组描述类似说说、拍摄时间、整组点赞与评论）
+//   · album_photos   照片组里的单张照片（每张可单独命名 caption/name，支持单张点赞）
 //
 // 权限设计：
-//   · 浏览相册、点赞（相册 / 单张照片）：公开（按 blog_visitor Cookie 去重）
-//   · 评论 / 回复：需登录（复用文章与说说的两级评论结构）
-//   · 创建/编辑/置顶/删除相册、上传/删除照片：仅站长（adminMiddleware）
-//
-// 展示设计：
-//   · GET /api/albums      返回置顶相册（附前 4 张照片预览）+ 其他相册列表
-//   · GET /api/albums/:id  返回完整相册、全部照片（按 taken_at 倒序）与最近 371 天热力图
+//   · 浏览、点赞（相册 / 照片组 / 单张照片）：公开（blog_visitor Cookie 去重）
+//   · 评论 / 回复（相册 / 照片组）：需登录（复用文章与说说的两级评论结构）
+//   · 创建/编辑/删除相册、上传/删除照片组或单张照片：仅站长（adminMiddleware）
 // ============================================================
 
 import (
@@ -27,7 +28,8 @@ import (
 const (
 	albumTitleMax   = 80
 	albumDescMax    = 600
-	photoCaptionMax = 500
+	batchDescMax    = 1000
+	photoNameMax    = 120
 	pinnedPreviewN  = 4
 )
 
@@ -47,16 +49,32 @@ type Album struct {
 	PreviewPhotos []AlbumPhoto `json:"previewPhotos,omitempty"`
 }
 
-// AlbumPhoto 相册里的单张照片
+// AlbumPhoto 相册里的单张照片（name 为单张图片命名）
 type AlbumPhoto struct {
 	ID        int64     `json:"id"`
 	AlbumID   int64     `json:"albumId"`
+	BatchID   int64     `json:"batchId"`
 	URL       string    `json:"url"`
+	Name      string    `json:"name"`
 	Caption   string    `json:"caption"`
 	TakenAt   time.Time `json:"takenAt"`
 	Likes     int       `json:"likes"`
 	Liked     bool      `json:"liked"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// AlbumBatch 一组上传的照片（按组显示描述、点赞与评论）
+type AlbumBatch struct {
+	ID          int64        `json:"id"`
+	AlbumID     int64        `json:"albumId"`
+	AlbumTitle  string       `json:"albumTitle"`
+	Description string       `json:"description"`
+	TakenAt     time.Time    `json:"takenAt"`
+	Likes       int          `json:"likes"`
+	Liked       bool         `json:"liked"`
+	Comments    int          `json:"comments"`
+	CreatedAt   time.Time    `json:"createdAt"`
+	Photos      []AlbumPhoto `json:"photos"`
 }
 
 const albumSelect = `SELECT a.id, a.title, a.description,
@@ -78,8 +96,59 @@ func scanAlbum(row interface{ Scan(...any) error }) (Album, error) {
 	return a, err
 }
 
+// ensureLegacyPhotoBatches 把旧版本里 batch_id = 0 的历史照片自动归入对应的 album_batches，
+// 保证升级后已有照片在时间轴、分组与评论中无缝生效。
+func ensureLegacyPhotoBatches() {
+	var orphanCount int
+	if err := q.QueryRow(`SELECT COUNT(*) FROM album_photos WHERE batch_id = 0`).Scan(&orphanCount); err != nil || orphanCount == 0 {
+		return
+	}
+	rows, err := q.Query(`SELECT id, album_id, caption, taken_at, likes, created_at FROM album_photos WHERE batch_id = 0 ORDER BY taken_at ASC, id ASC`)
+	if err != nil {
+		return
+	}
+	type orphan struct {
+		id, albumID int64
+		caption     string
+		takenAt     time.Time
+		likes       int
+		createdAt   time.Time
+	}
+	var list []orphan
+	for rows.Next() {
+		var o orphan
+		if rows.Scan(&o.id, &o.albumID, &o.caption, &o.takenAt, &o.likes, &o.createdAt) == nil {
+			list = append(list, o)
+		}
+	}
+	rows.Close()
+
+	// 同一批次上传的历史照片具有相同的 album_id 与 created_at，归入同一个 album_batches 记录
+	type batchKey struct {
+		albumID   int64
+		createdAt int64
+	}
+	batchByKey := map[batchKey]int64{}
+	for _, o := range list {
+		key := batchKey{albumID: o.albumID, createdAt: o.createdAt.UnixMicro()}
+		bid, ok := batchByKey[key]
+		if !ok {
+			var err error
+			bid, err = insertReturningID(
+				`INSERT INTO album_batches (album_id, description, taken_at, likes, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id`,
+				o.albumID, o.caption, o.takenAt, o.likes, o.createdAt,
+			)
+			if err != nil || bid <= 0 {
+				continue
+			}
+			batchByKey[key] = bid
+		}
+		_, _ = q.Exec(`UPDATE album_photos SET batch_id = ?, caption = '' WHERE id = ?`, bid, o.id)
+	}
+}
+
 func queryAlbumPhotos(albumID int64, visitor string, limit int) ([]AlbumPhoto, error) {
-	sqlStr := `SELECT p.id, p.album_id, p.url, p.caption, p.taken_at, p.likes,
+	sqlStr := `SELECT p.id, p.album_id, p.batch_id, p.url, p.caption, p.taken_at, p.likes,
 		EXISTS(SELECT 1 FROM album_photo_likes pl WHERE pl.photo_id = p.id AND pl.visitor = ?) AS liked,
 		p.created_at
 		FROM album_photos p
@@ -100,12 +169,53 @@ func queryAlbumPhotos(albumID int64, visitor string, limit int) ([]AlbumPhoto, e
 	list := make([]AlbumPhoto, 0)
 	for rows.Next() {
 		var p AlbumPhoto
-		if err := rows.Scan(&p.ID, &p.AlbumID, &p.URL, &p.Caption, &p.TakenAt, &p.Likes, &p.Liked, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.AlbumID, &p.BatchID, &p.URL, &p.Name, &p.TakenAt, &p.Likes, &p.Liked, &p.CreatedAt); err != nil {
 			return nil, err
 		}
+		p.Caption = p.Name
 		list = append(list, p)
 	}
 	return list, rows.Err()
+}
+
+func attachBatchPhotos(batches []AlbumBatch, visitor string) error {
+	if len(batches) == 0 {
+		return nil
+	}
+	idxByID := make(map[int64]int, len(batches))
+	placeholders := make([]string, len(batches))
+	args := make([]any, 0, len(batches)+1)
+	args = append(args, visitor)
+	for i := range batches {
+		batches[i].Photos = []AlbumPhoto{}
+		idxByID[batches[i].ID] = i
+		placeholders[i] = "?"
+		args = append(args, batches[i].ID)
+	}
+
+	rows, err := q.Query(
+		`SELECT p.id, p.album_id, p.batch_id, p.url, p.caption, p.taken_at, p.likes,
+		        EXISTS(SELECT 1 FROM album_photo_likes pl WHERE pl.photo_id = p.id AND pl.visitor = ?) AS liked,
+		        p.created_at
+		 FROM album_photos p
+		 WHERE p.batch_id IN (`+strings.Join(placeholders, ",")+`)
+		 ORDER BY p.id ASC`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var p AlbumPhoto
+		if err := rows.Scan(&p.ID, &p.AlbumID, &p.BatchID, &p.URL, &p.Name, &p.TakenAt, &p.Likes, &p.Liked, &p.CreatedAt); err != nil {
+			return err
+		}
+		p.Caption = p.Name
+		if idx, ok := idxByID[p.BatchID]; ok {
+			batches[idx].Photos = append(batches[idx].Photos, p)
+		}
+	}
+	return rows.Err()
 }
 
 // loadAlbumActivity 统计某相册最近 371 天每天的照片数（按 taken_at 统计），
@@ -163,10 +273,71 @@ func parseTakenAt(raw string) time.Time {
 	return time.Now()
 }
 
+// ---------- 跨相册日期主轴（按照片组分批返回） ----------
+
+// handleListAlbumTimeline GET /api/albums/timeline?limit=6&offset=0
+func handleListAlbumTimeline(c *gin.Context) {
+	ensureLegacyPhotoBatches()
+
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "6"))
+	if limit <= 0 {
+		limit = 6
+	}
+	if limit > 30 {
+		limit = 30
+	}
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	if offset < 0 {
+		offset = 0
+	}
+
+	v := visitorID(c)
+	var total int
+	_ = q.QueryRow(
+		`SELECT COUNT(*) FROM album_batches b
+		 JOIN albums a ON a.id = b.album_id
+		 WHERE EXISTS(SELECT 1 FROM album_photos p WHERE p.batch_id = b.id)`).Scan(&total)
+
+	rows, err := q.Query(
+		`SELECT b.id, b.album_id, a.title, b.description, b.taken_at, b.likes,
+		        EXISTS(SELECT 1 FROM album_batch_likes bl WHERE bl.batch_id = b.id AND bl.visitor = ?) AS liked,
+		        (SELECT COUNT(*) FROM album_batch_comments bc WHERE bc.batch_id = b.id) AS comments,
+		        b.created_at
+		 FROM album_batches b
+		 JOIN albums a ON a.id = b.album_id
+		 WHERE EXISTS(SELECT 1 FROM album_photos p WHERE p.batch_id = b.id)
+		 ORDER BY b.taken_at DESC, b.id DESC
+		 LIMIT ? OFFSET ?`, v, limit, offset)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询相册时间轴失败"})
+		return
+	}
+	defer rows.Close()
+
+	batches := make([]AlbumBatch, 0, limit)
+	for rows.Next() {
+		var b AlbumBatch
+		if err := rows.Scan(&b.ID, &b.AlbumID, &b.AlbumTitle, &b.Description, &b.TakenAt, &b.Likes, &b.Liked, &b.Comments, &b.CreatedAt); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取照片组失败"})
+			return
+		}
+		batches = append(batches, b)
+	}
+	if err := attachBatchPhotos(batches, v); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载照片失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"items":   batches,
+		"total":   total,
+		"hasMore": offset+len(batches) < total,
+	})
+}
+
 // ---------- 公开接口：相册列表 / 详情 / 点赞 ----------
 
 // handleListAlbums GET /api/albums
-// 返回置顶相册（含前 4 张照片预览）以及其余相册列表。
 func handleListAlbums(c *gin.Context) {
 	v := visitorID(c)
 	rows, err := q.Query(albumSelect+` ORDER BY a.pinned DESC, a.updated_at DESC, a.id DESC`, v)
@@ -208,8 +379,9 @@ func handleListAlbums(c *gin.Context) {
 }
 
 // handleGetAlbum GET /api/albums/:id
-// 返回完整相册信息、全部照片（时间倒序）以及 371 天活跃度热力图数据。
 func handleGetAlbum(c *gin.Context) {
+	ensureLegacyPhotoBatches()
+
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "非法的相册 ID"})
@@ -227,15 +399,44 @@ func handleGetAlbum(c *gin.Context) {
 		return
 	}
 
-	photos, err := queryAlbumPhotos(a.ID, v, 0)
+	rows, err := q.Query(
+		`SELECT b.id, b.album_id, ?, b.description, b.taken_at, b.likes,
+		        EXISTS(SELECT 1 FROM album_batch_likes bl WHERE bl.batch_id = b.id AND bl.visitor = ?) AS liked,
+		        (SELECT COUNT(*) FROM album_batch_comments bc WHERE bc.batch_id = b.id) AS comments,
+		        b.created_at
+		 FROM album_batches b
+		 WHERE b.album_id = ? AND EXISTS(SELECT 1 FROM album_photos p WHERE p.batch_id = b.id)
+		 ORDER BY b.taken_at DESC, b.id DESC`, a.Title, v, a.ID)
 	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载照片组失败"})
+		return
+	}
+	defer rows.Close()
+
+	batches := make([]AlbumBatch, 0)
+	for rows.Next() {
+		var b AlbumBatch
+		if err := rows.Scan(&b.ID, &b.AlbumID, &b.AlbumTitle, &b.Description, &b.TakenAt, &b.Likes, &b.Liked, &b.Comments, &b.CreatedAt); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取照片组失败"})
+			return
+		}
+		batches = append(batches, b)
+	}
+	if err := attachBatchPhotos(batches, v); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "加载照片失败"})
 		return
 	}
 
+	// 汇总扁平照片列表，便于灯箱全局左右切换
+	flatPhotos := make([]AlbumPhoto, 0)
+	for _, b := range batches {
+		flatPhotos = append(flatPhotos, b.Photos...)
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"album":    a,
-		"photos":   photos,
+		"batches":  batches,
+		"photos":   flatPhotos,
 		"activity": loadAlbumActivity(a.ID),
 	})
 }
@@ -273,6 +474,39 @@ func handleLikeAlbum(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"liked": liked, "likes": likes})
 }
 
+// handleLikeAlbumBatch POST /api/albums/batches/:batchId/like
+func handleLikeAlbumBatch(c *gin.Context) {
+	bid, err := strconv.ParseInt(c.Param("batchId"), 10, 64)
+	if err != nil || bid <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "非法的照片组 ID"})
+		return
+	}
+	var exists int
+	if err := q.QueryRow(`SELECT COUNT(*) FROM album_batches WHERE id = ?`, bid).Scan(&exists); err != nil || exists == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "照片组不存在"})
+		return
+	}
+
+	v := visitorID(c)
+	var already int
+	_ = q.QueryRow(`SELECT COUNT(*) FROM album_batch_likes WHERE batch_id = ? AND visitor = ?`, bid, v).Scan(&already)
+
+	liked := false
+	if already > 0 {
+		_, _ = q.Exec(`DELETE FROM album_batch_likes WHERE batch_id = ? AND visitor = ?`, bid, v)
+		_, _ = q.Exec(`UPDATE album_batches SET likes = GREATEST(likes - 1, 0) WHERE id = ?`, bid)
+	} else {
+		if _, err := q.Exec(`INSERT INTO album_batch_likes (batch_id, visitor) VALUES (?, ?) ON CONFLICT DO NOTHING`, bid, v); err == nil {
+			_, _ = q.Exec(`UPDATE album_batches SET likes = likes + 1 WHERE id = ?`, bid)
+			liked = true
+		}
+	}
+
+	var likes int
+	_ = q.QueryRow(`SELECT likes FROM album_batches WHERE id = ?`, bid).Scan(&likes)
+	c.JSON(http.StatusOK, gin.H{"liked": liked, "likes": likes})
+}
+
 // handleLikeAlbumPhoto POST /api/albums/photos/:photoId/like
 func handleLikeAlbumPhoto(c *gin.Context) {
 	pid, err := strconv.ParseInt(c.Param("photoId"), 10, 64)
@@ -306,10 +540,19 @@ func handleLikeAlbumPhoto(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"liked": liked, "likes": likes})
 }
 
-// ---------- 相册评论（复用两级评论树） ----------
+// ---------- 相册评论 & 照片组评论（复用两级评论树） ----------
 
 const albumCommentFields = `
 	c.id, c.album_id AS post_id, c.user_id, c.parent_id, c.reply_to_user_id, c.content, c.created_at,
+	COALESCE(NULLIF(au.nickname,''), SPLIT_PART(au.email,'@',1), '') AS author_nick,
+	COALESCE(au.avatar,'') AS author_avatar, COALESCE(au.role,'user') AS author_role,
+	COALESCE(au.user_id,'') AS author_uid, COALESCE(au.level,1) AS author_level,
+	COALESCE(NULLIF(ru.nickname,''), SPLIT_PART(ru.email,'@',1), '') AS reply_nick,
+	COALESCE(ru.avatar,'') AS reply_avatar, COALESCE(ru.role,'user') AS reply_role,
+	COALESCE(ru.user_id,'') AS reply_uid, COALESCE(ru.level,1) AS reply_level`
+
+const batchCommentFields = `
+	c.id, c.batch_id AS post_id, c.user_id, c.parent_id, c.reply_to_user_id, c.content, c.created_at,
 	COALESCE(NULLIF(au.nickname,''), SPLIT_PART(au.email,'@',1), '') AS author_nick,
 	COALESCE(au.avatar,'') AS author_avatar, COALESCE(au.role,'user') AS author_role,
 	COALESCE(au.user_id,'') AS author_uid, COALESCE(au.level,1) AS author_level,
@@ -321,6 +564,16 @@ func queryAlbumCommentByID(id int64) (*commentRow, error) {
 	row := q.QueryRow(
 		`SELECT `+albumCommentFields+`
 		 FROM album_comments c
+		 LEFT JOIN users au ON au.id = c.user_id
+		 LEFT JOIN users ru ON ru.id = c.reply_to_user_id
+		 WHERE c.id = ?`, id)
+	return scanComment(row)
+}
+
+func queryBatchCommentByID(id int64) (*commentRow, error) {
+	row := q.QueryRow(
+		`SELECT `+batchCommentFields+`
+		 FROM album_batch_comments c
 		 LEFT JOIN users au ON au.id = c.user_id
 		 LEFT JOIN users ru ON ru.id = c.reply_to_user_id
 		 WHERE c.id = ?`, id)
@@ -430,6 +683,117 @@ func handleCreateAlbumComment(c *gin.Context) {
 		`INSERT INTO album_comments (album_id, user_id, parent_id, reply_to_user_id, content)
 		 VALUES (?, ?, ?, ?, ?) RETURNING id`,
 		id, me.ID, nullInt64(parentID), nullInt64(replyToID), content,
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "发表失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "id": newID, "parentId": parentID})
+}
+
+// handleListBatchComments GET /api/albums/batches/:batchId/comments
+func handleListBatchComments(c *gin.Context) {
+	bid, err := strconv.ParseInt(c.Param("batchId"), 10, 64)
+	if err != nil || bid <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "非法的照片组 ID"})
+		return
+	}
+	var exists int
+	if err := q.QueryRow(`SELECT COUNT(*) FROM album_batches WHERE id = ?`, bid).Scan(&exists); err != nil || exists == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "照片组不存在"})
+		return
+	}
+
+	rows, err := q.Query(
+		`SELECT `+batchCommentFields+`
+		 FROM album_batch_comments c
+		 LEFT JOIN users au ON au.id = c.user_id
+		 LEFT JOIN users ru ON ru.id = c.reply_to_user_id
+		 WHERE c.batch_id = ?
+		 ORDER BY c.id DESC LIMIT 300`, bid)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "查询评论失败"})
+		return
+	}
+	defer rows.Close()
+
+	raw := []*commentRow{}
+	for rows.Next() {
+		r, err := scanComment(rows)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "查询评论失败"})
+			return
+		}
+		raw = append(raw, r)
+	}
+	for i, j := 0, len(raw)-1; i < j; i, j = i+1, j-1 {
+		raw[i], raw[j] = raw[j], raw[i]
+	}
+
+	var total int64
+	_ = q.QueryRow(`SELECT COUNT(*) FROM album_batch_comments WHERE batch_id = ?`, bid).Scan(&total)
+	c.JSON(http.StatusOK, gin.H{"items": assembleCommentTree(raw), "total": total})
+}
+
+// handleCreateBatchComment POST /api/albums/batches/:batchId/comments（需登录）
+func handleCreateBatchComment(c *gin.Context) {
+	me := authUser(c)
+	if me == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "请先登录"})
+		return
+	}
+	bid, err := strconv.ParseInt(c.Param("batchId"), 10, 64)
+	if err != nil || bid <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "非法的照片组 ID"})
+		return
+	}
+	var exists int
+	if err := q.QueryRow(`SELECT COUNT(*) FROM album_batches WHERE id = ?`, bid).Scan(&exists); err != nil || exists == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "照片组不存在"})
+		return
+	}
+
+	var req struct {
+		Content  string `json:"content"`
+		ParentID int64  `json:"parentId"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式错误"})
+		return
+	}
+	content := strings.TrimSpace(req.Content)
+	if content == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "评论内容不能为空"})
+		return
+	}
+	if utf8.RuneCountInString(content) > maxCommentLen {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "评论最多 2000 字"})
+		return
+	}
+
+	var parentID, replyToID int64
+	if req.ParentID > 0 {
+		pc, err := queryBatchCommentByID(req.ParentID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "要回复的评论不存在"})
+			return
+		}
+		if pc.PostID != bid {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "要回复的评论不属于这组照片"})
+			return
+		}
+		if pc.ParentID > 0 {
+			parentID = pc.ParentID
+		} else {
+			parentID = pc.ID
+		}
+		replyToID = pc.UserID
+	}
+
+	newID, err := insertReturningID(
+		`INSERT INTO album_batch_comments (batch_id, user_id, parent_id, reply_to_user_id, content)
+		 VALUES (?, ?, ?, ?, ?) RETURNING id`,
+		bid, me.ID, nullInt64(parentID), nullInt64(replyToID), content,
 	)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "发表失败"})
@@ -583,7 +947,10 @@ func handleAdminDeleteAlbum(c *gin.Context) {
 		return
 	}
 	_, _ = q.Exec(`DELETE FROM album_photo_likes WHERE photo_id IN (SELECT id FROM album_photos WHERE album_id = ?)`, id)
+	_, _ = q.Exec(`DELETE FROM album_batch_likes WHERE batch_id IN (SELECT id FROM album_batches WHERE album_id = ?)`, id)
+	_, _ = q.Exec(`DELETE FROM album_batch_comments WHERE batch_id IN (SELECT id FROM album_batches WHERE album_id = ?)`, id)
 	_, _ = q.Exec(`DELETE FROM album_photos WHERE album_id = ?`, id)
+	_, _ = q.Exec(`DELETE FROM album_batches WHERE album_id = ?`, id)
 	_, _ = q.Exec(`DELETE FROM album_likes WHERE album_id = ?`, id)
 	_, _ = q.Exec(`DELETE FROM album_comments WHERE album_id = ?`, id)
 	res, err := q.Exec(`DELETE FROM albums WHERE id = ?`, id)
@@ -599,7 +966,8 @@ func handleAdminDeleteAlbum(c *gin.Context) {
 }
 
 // handleAdminAddAlbumPhotos POST /api/admin/albums/:id/photos
-// 支持单张或批量上传照片记录：{ photos: [{ url, caption, takenAt }] }
+// 按组上传：{ description, takenAt, photos: [{ url, name }] }
+// 创建一个 album_batches 组记录（存整组描述），并为每张照片存独立名称（name）。
 func handleAdminAddAlbumPhotos(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -613,8 +981,11 @@ func handleAdminAddAlbumPhotos(c *gin.Context) {
 	}
 
 	var req struct {
-		Photos []struct {
+		Description string `json:"description"`
+		TakenAt     string `json:"takenAt"`
+		Photos      []struct {
 			URL     string `json:"url"`
+			Name    string `json:"name"`
 			Caption string `json:"caption"`
 			TakenAt string `json:"takenAt"`
 		} `json:"photos"`
@@ -628,24 +999,48 @@ func handleAdminAddAlbumPhotos(c *gin.Context) {
 		return
 	}
 
-	created := make([]AlbumPhoto, 0, len(req.Photos))
+	groupDesc := strings.TrimSpace(req.Description)
+	if utf8.RuneCountInString(groupDesc) > batchDescMax {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "这组照片的描述最多 1000 字"})
+		return
+	}
+
+	rawTime := req.TakenAt
+	if rawTime == "" && len(req.Photos) > 0 {
+		rawTime = req.Photos[0].TakenAt
+	}
+	taken := parseTakenAt(rawTime)
 	now := time.Now()
+
+	batchID, err := insertReturningID(
+		`INSERT INTO album_batches (album_id, description, taken_at, created_at)
+		 VALUES (?, ?, ?, ?) RETURNING id`,
+		id, groupDesc, taken, now,
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建照片组失败"})
+		return
+	}
+
+	created := make([]AlbumPhoto, 0, len(req.Photos))
 	for _, item := range req.Photos {
 		u := strings.TrimSpace(item.URL)
 		if !isSafeImageURL(u) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "存在不合法的图片地址"})
 			return
 		}
-		capText := strings.TrimSpace(item.Caption)
-		if utf8.RuneCountInString(capText) > photoCaptionMax {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "照片描述最多 500 字"})
+		name := strings.TrimSpace(item.Name)
+		if name == "" {
+			name = strings.TrimSpace(item.Caption)
+		}
+		if utf8.RuneCountInString(name) > photoNameMax {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "单张图片名称最多 120 字"})
 			return
 		}
-		taken := parseTakenAt(item.TakenAt)
 		pid, err := insertReturningID(
-			`INSERT INTO album_photos (album_id, url, caption, taken_at, created_at)
-			 VALUES (?, ?, ?, ?, ?) RETURNING id`,
-			id, u, capText, taken, now,
+			`INSERT INTO album_photos (album_id, batch_id, url, caption, taken_at, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+			id, batchID, u, name, taken, now,
 		)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存照片失败"})
@@ -654,15 +1049,40 @@ func handleAdminAddAlbumPhotos(c *gin.Context) {
 		created = append(created, AlbumPhoto{
 			ID:        pid,
 			AlbumID:   id,
+			BatchID:   batchID,
 			URL:       u,
-			Caption:   capText,
+			Name:      name,
+			Caption:   name,
 			TakenAt:   taken,
 			CreatedAt: now,
 		})
 	}
 
 	_, _ = q.Exec(`UPDATE albums SET updated_at = ? WHERE id = ?`, now, id)
-	c.JSON(http.StatusOK, gin.H{"items": created})
+	c.JSON(http.StatusOK, gin.H{"batchId": batchID, "items": created})
+}
+
+// handleAdminDeleteAlbumBatch DELETE /api/admin/albums/batches/:batchId
+func handleAdminDeleteAlbumBatch(c *gin.Context) {
+	bid, err := strconv.ParseInt(c.Param("batchId"), 10, 64)
+	if err != nil || bid <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "非法的照片组 ID"})
+		return
+	}
+	_, _ = q.Exec(`DELETE FROM album_photo_likes WHERE photo_id IN (SELECT id FROM album_photos WHERE batch_id = ?)`, bid)
+	_, _ = q.Exec(`DELETE FROM album_photos WHERE batch_id = ?`, bid)
+	_, _ = q.Exec(`DELETE FROM album_batch_likes WHERE batch_id = ?`, bid)
+	_, _ = q.Exec(`DELETE FROM album_batch_comments WHERE batch_id = ?`, bid)
+	res, err := q.Exec(`DELETE FROM album_batches WHERE id = ?`, bid)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除照片组失败"})
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "照片组不存在"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 // handleAdminDeleteAlbumPhoto DELETE /api/admin/albums/photos/:photoId
@@ -672,6 +1092,9 @@ func handleAdminDeleteAlbumPhoto(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "非法的照片 ID"})
 		return
 	}
+	var batchID int64
+	_ = q.QueryRow(`SELECT batch_id FROM album_photos WHERE id = ?`, pid).Scan(&batchID)
+
 	_, _ = q.Exec(`DELETE FROM album_photo_likes WHERE photo_id = ?`, pid)
 	res, err := q.Exec(`DELETE FROM album_photos WHERE id = ?`, pid)
 	if err != nil {
@@ -681,6 +1104,15 @@ func handleAdminDeleteAlbumPhoto(c *gin.Context) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		c.JSON(http.StatusNotFound, gin.H{"error": "照片不存在"})
 		return
+	}
+	// 如果该照片组已空，一并清理
+	if batchID > 0 {
+		var left int
+		if q.QueryRow(`SELECT COUNT(*) FROM album_photos WHERE batch_id = ?`, batchID).Scan(&left) == nil && left == 0 {
+			_, _ = q.Exec(`DELETE FROM album_batch_likes WHERE batch_id = ?`, batchID)
+			_, _ = q.Exec(`DELETE FROM album_batch_comments WHERE batch_id = ?`, batchID)
+			_, _ = q.Exec(`DELETE FROM album_batches WHERE id = ?`, batchID)
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }

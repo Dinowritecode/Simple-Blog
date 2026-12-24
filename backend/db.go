@@ -317,17 +317,52 @@ func initDB(cfg DBConfig) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_albums_pinned_created ON albums (pinned DESC, created_at DESC)`,
 
-		// album_photos：相册里的照片（taken_at 用于侧面时间戳与热力图统计）
+		// album_photos：相册里的照片（taken_at 用于侧面时间戳与热力图统计；caption 为单张图片名称）
 		`CREATE TABLE IF NOT EXISTS album_photos (
 			id         BIGSERIAL PRIMARY KEY,
 			album_id   BIGINT    NOT NULL,
+			batch_id   BIGINT    NOT NULL DEFAULT 0,
 			url        TEXT      NOT NULL,
 			caption    TEXT      NOT NULL DEFAULT '',
 			taken_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			likes      INTEGER   NOT NULL DEFAULT 0,
 			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`,
+		`ALTER TABLE album_photos ADD COLUMN IF NOT EXISTS batch_id BIGINT NOT NULL DEFAULT 0`,
 		`CREATE INDEX IF NOT EXISTS idx_album_photos_album_taken ON album_photos (album_id, taken_at DESC, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_album_photos_batch ON album_photos (batch_id, id ASC)`,
+
+		// album_batches：一组上传的照片（组描述类似说说，支持整组点赞与评论）
+		`CREATE TABLE IF NOT EXISTS album_batches (
+			id          BIGSERIAL PRIMARY KEY,
+			album_id    BIGINT    NOT NULL,
+			description TEXT      NOT NULL DEFAULT '',
+			taken_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			likes       INTEGER   NOT NULL DEFAULT 0,
+			created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_album_batches_taken ON album_batches (taken_at DESC, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_album_batches_album ON album_batches (album_id, taken_at DESC, id DESC)`,
+
+		// album_batch_likes：照片组点赞去重（访客 Cookie）
+		`CREATE TABLE IF NOT EXISTS album_batch_likes (
+			batch_id   BIGINT      NOT NULL,
+			visitor    VARCHAR(64) NOT NULL,
+			created_at TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (batch_id, visitor)
+		)`,
+
+		// album_batch_comments：照片组评论（两级结构，复用全站评论组件）
+		`CREATE TABLE IF NOT EXISTS album_batch_comments (
+			id               BIGSERIAL PRIMARY KEY,
+			batch_id         BIGINT    NOT NULL,
+			user_id          BIGINT    NOT NULL,
+			parent_id        BIGINT,
+			reply_to_user_id BIGINT,
+			content          TEXT      NOT NULL,
+			created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_album_batch_comments ON album_batch_comments (batch_id, created_at)`,
 
 		// album_likes：相册点赞去重（访客 Cookie）
 		`CREATE TABLE IF NOT EXISTS album_likes (
