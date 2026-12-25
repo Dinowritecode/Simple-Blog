@@ -7,7 +7,7 @@
 //   · 按「大字号日期」分组，当天上传的每组照片以说说模式呈现：
 //     组描述在上方 → 平铺排列该组照片（每张可显示单独命名） → 下方支持整组点赞与评论。
 // ============================================================
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { useAuth } from '../composables/useAuth'
@@ -27,6 +27,23 @@ const album = ref(null)
 const batches = ref([])
 const photos = ref([])
 const activity = ref([])
+const highlightedBatchId = ref(0)
+let hlTimer = null
+
+async function scrollToTargetBatch() {
+  const raw = route.query.batch
+  const bid = Number(Array.isArray(raw) ? raw[0] : raw)
+  if (!bid) return
+  await nextTick()
+  const el = document.getElementById(`batch-${bid}`)
+  if (!el) return
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  highlightedBatchId.value = bid
+  clearTimeout(hlTimer)
+  hlTimer = setTimeout(() => {
+    highlightedBatchId.value = 0
+  }, 3200)
+}
 
 async function load() {
   loading.value = true
@@ -41,6 +58,7 @@ async function load() {
     error.value = e.message || '加载相册失败'
   } finally {
     loading.value = false
+    scrollToTargetBatch()
   }
 }
 
@@ -49,6 +67,12 @@ watch(
   () => route.params.id,
   (id) => {
     if (id && route.name === 'album-detail') load()
+  }
+)
+watch(
+  () => route.query.batch,
+  () => {
+    if (!loading.value) scrollToTargetBatch()
   }
 )
 
@@ -346,7 +370,13 @@ function openLightboxByPhoto(photo) {
             </div>
 
             <div class="day-batches">
-              <article v-for="b in group.batches" :key="b.id" class="batch-block">
+              <article
+                v-for="b in group.batches"
+                :id="'batch-' + b.id"
+                :key="b.id"
+                class="batch-block"
+                :class="{ 'is-target': highlightedBatchId === b.id }"
+              >
                 <!-- 整组描述（按组显示） -->
                 <p v-if="b.description" class="batch-desc">{{ b.description }}</p>
 
@@ -761,6 +791,17 @@ function openLightboxByPhoto(photo) {
 }
 .batch-del:hover { color: #e5484d; background: rgba(229, 72, 77, 0.08); }
 
+.batch-block {
+  scroll-margin-top: 84px;
+  border-radius: 14px;
+  transition: background 0.35s ease, outline-color 0.35s ease;
+}
+.batch-block.is-target {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  outline: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 8px;
+}
+
 .batch-comments {
   padding: 14px 18px;
   border-radius: 12px;
@@ -787,6 +828,17 @@ function openLightboxByPhoto(photo) {
   .day-big { font-size: 1.55rem; }
   .day-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
   .p-del-x { opacity: 1; }
-  .batch-comments { padding: 12px; }
+  .batch-block {
+  scroll-margin-top: 84px;
+  border-radius: 14px;
+  transition: background 0.35s ease, outline-color 0.35s ease;
+}
+.batch-block.is-target {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  outline: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 8px;
+}
+
+.batch-comments { padding: 12px; }
 }
 </style>

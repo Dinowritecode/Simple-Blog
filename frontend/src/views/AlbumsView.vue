@@ -133,6 +133,128 @@ function onDocClick(e) {
   if (calOpen.value && calWrap.value && !calWrap.value.contains(e.target)) {
     calOpen.value = false
   }
+  if (albumSearchOpen.value && albumSearchWrap.value && !albumSearchWrap.value.contains(e.target)) {
+    if (!albumSearchKw.value.trim()) albumSearchOpen.value = false
+    albumSearchPanelOpen.value = false
+  }
+}
+
+// ---------- 相册页专属搜索（日历旁圆形按钮，向左展开椭圆搜索框，直接在当前相册时间轴跳转锚点） ----------
+const albumSearchWrap = ref(null)
+const albumSearchInput = ref(null)
+const albumSearchOpen = ref(false)
+const albumSearchPanelOpen = ref(false)
+const albumSearchKw = ref('')
+const albumSearchLoading = ref(false)
+const albumSearchItems = ref([])
+const albumSearchTotal = ref(0)
+const albumSearchSearched = ref(false)
+const highlightedBatchId = ref(0)
+let albumSearchTimer = null
+let hlTimer = null
+
+function highlightBatch(batchId) {
+  highlightedBatchId.value = batchId
+  clearTimeout(hlTimer)
+  hlTimer = setTimeout(() => {
+    highlightedBatchId.value = 0
+  }, 3000)
+}
+
+async function fetchAlbumSearch(kw) {
+  albumSearchLoading.value = true
+  try {
+    const d = await api.search(kw, { limit: 30 })
+    albumSearchItems.value = d.albums || []
+    albumSearchTotal.value = Number(d.totals?.albums) || albumSearchItems.value.length
+    albumSearchSearched.value = true
+  } catch {
+    albumSearchItems.value = []
+    albumSearchTotal.value = 0
+  } finally {
+    albumSearchLoading.value = false
+  }
+}
+
+async function toggleAlbumSearch() {
+  if (albumSearchOpen.value) {
+    if (albumSearchKw.value.trim()) {
+      await submitAlbumSearch()
+      return
+    }
+    albumSearchOpen.value = false
+    albumSearchPanelOpen.value = false
+    return
+  }
+  calOpen.value = false
+  albumSearchOpen.value = true
+  await nextTick()
+  albumSearchInput.value?.focus()
+}
+
+function onAlbumSearchInput() {
+  clearTimeout(albumSearchTimer)
+  const kw = albumSearchKw.value.trim()
+  if (!kw) {
+    albumSearchItems.value = []
+    albumSearchTotal.value = 0
+    albumSearchSearched.value = false
+    albumSearchPanelOpen.value = false
+    return
+  }
+  albumSearchPanelOpen.value = true
+  albumSearchTimer = setTimeout(() => fetchAlbumSearch(kw), 260)
+}
+
+// 回车：立即检索；若已有结果则直接跳转到第一条匹配锚点
+async function submitAlbumSearch() {
+  clearTimeout(albumSearchTimer)
+  const kw = albumSearchKw.value.trim()
+  if (!kw) return
+  albumSearchPanelOpen.value = true
+  if (!albumSearchSearched.value || albumSearchLoading.value) {
+    await fetchAlbumSearch(kw)
+  }
+  if (albumSearchItems.value.length === 1) {
+    await jumpToSearchBatch(albumSearchItems.value[0])
+  }
+}
+
+function clearAlbumSearch() {
+  clearTimeout(albumSearchTimer)
+  albumSearchKw.value = ''
+  albumSearchItems.value = []
+  albumSearchTotal.value = 0
+  albumSearchSearched.value = false
+  albumSearchPanelOpen.value = false
+  albumSearchInput.value?.focus()
+}
+
+function onAlbumSearchEsc() {
+  if (albumSearchKw.value) clearAlbumSearch()
+  else {
+    albumSearchOpen.value = false
+    albumSearchPanelOpen.value = false
+  }
+}
+
+// 直接在当前相册时间轴定位到对应照片组锚点（若不在当前窗口则按日期局部加载并滚至锚点）
+async function jumpToSearchBatch(item) {
+  if (!item) return
+  albumSearchPanelOpen.value = false
+  layoutMode.value = 'date'
+  const exists = batches.value.some((b) => b.id === item.batchId)
+  if (exists) {
+    await nextTick()
+    const el = document.getElementById(`batch-${item.batchId}`)
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    highlightBatch(item.batchId)
+    return
+  }
+  const dateStr = fmtDateParts(item.takenAt).iso
+  if (dateStr) {
+    await jumpToDate(dateStr, item.batchId)
+  }
 }
 
 async function loadCalendar() {
@@ -185,6 +307,7 @@ async function loadTimeline(reset = true) {
     const d = await api.listAlbumTimeline({ limit: PAGE_SIZE, offset })
     const batch = d.items || []
     batches.value = reset ? batch : batches.value.concat(batch)
+    batch.forEach(recordBatchView)
     batchTotal.value = Number(d.total) || batches.value.length
     if (reset) windowStartOffset.value = Number(d.startOffset) || 0
     windowEndOffset.value = Number(d.endOffset) ?? (offset + batch.length)
@@ -199,8 +322,8 @@ async function loadTimeline(reset = true) {
   }
 }
 
-// 点击日历上的高亮日期：仅加载该节点附近的局部时间轴窗口
-async function jumpToDate(dateStr) {
+// 点击日历上的高亮日期或搜索结果：仅加载该节点附近的局部时间轴窗口并滚到目标锚点
+async function jumpToDate(dateStr, targetBatchId = 0) {
   if (!dateStr) return
   calOpen.value = false
   layoutMode.value = 'date'
@@ -210,14 +333,21 @@ async function jumpToDate(dateStr) {
   try {
     const d = await api.listAlbumTimeline({ date: dateStr, limit: PAGE_SIZE })
     batches.value = d.items || []
+    batches.value.forEach(recordBatchView)
     batchTotal.value = Number(d.total) || batches.value.length
     windowStartOffset.value = Number(d.startOffset) || 0
     windowEndOffset.value = Number(d.endOffset) ?? (windowStartOffset.value + batches.value.length)
     batchHasNewer.value = !!d.hasNewer && windowStartOffset.value > 0
     batchHasMore.value = !!d.hasOlder
     await nextTick()
-    const el = document.querySelector('.axis-anchor-bar') || document.querySelector('.date-view')
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const targetEl = targetBatchId ? document.getElementById(`batch-${targetBatchId}`) : null
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      highlightBatch(targetBatchId)
+    } else {
+      const el = document.querySelector('.axis-anchor-bar') || document.querySelector('.date-view')
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
   } catch (e) {
     timelineError.value = e.message || '跳转失败'
   } finally {
@@ -264,6 +394,8 @@ onMounted(() => {
   document.addEventListener('click', onDocClick)
 })
 onBeforeUnmount(() => {
+  clearTimeout(albumSearchTimer)
+  clearTimeout(hlTimer)
   document.removeEventListener('click', onDocClick)
 })
 
@@ -328,6 +460,43 @@ async function toggleAlbumLike(album) {
   }
 }
 
+// ---------- 照片组描述展开/收起 + 溢出检测 ----------
+const expandedDesc = ref({})
+function toggleDesc(batchId) {
+  expandedDesc.value = { ...expandedDesc.value, [batchId]: !expandedDesc.value[batchId] }
+}
+const vClamp = {
+  mounted(el) {
+    const check = () => {
+      if (el.classList.contains('is-expanded')) return
+      el.classList.toggle('is-overflowing', el.scrollHeight > el.clientHeight + 1)
+    }
+    el._ro = new ResizeObserver(check)
+    el._ro.observe(el)
+    requestAnimationFrame(check)
+  },
+  updated(el) {
+    if (!el.classList.contains('is-expanded')) {
+      el.classList.toggle('is-overflowing', el.scrollHeight > el.clientHeight + 1)
+    }
+  },
+  unmounted(el) {
+    el._ro?.disconnect()
+  }
+}
+
+// ---------- 照片组浏览量记录（同会话去重，后端再按访客 Cookie 去重） ----------
+const viewedBatches = new Set()
+function recordBatchView(batch) {
+  if (!batch || !batch.id || viewedBatches.has(batch.id)) return
+  viewedBatches.add(batch.id)
+  api.viewAlbumBatch(batch.id)
+    .then((r) => {
+      if (r && typeof r.views === 'number') batch.views = r.views
+    })
+    .catch(() => {})
+}
+
 // ---------- 照片组评论展开/收起 ----------
 const openComments = ref({})
 function toggleComments(batchId) {
@@ -336,7 +505,8 @@ function toggleComments(batchId) {
 
 // ---------- 灯箱 ----------
 const lbIndex = ref(-1)
-function openLightboxByPhoto(photo) {
+function openLightboxByPhoto(photo, batch) {
+  if (batch) recordBatchView(batch)
   const idx = globalPhotoIndex(photo.id)
   if (idx >= 0) lbIndex.value = idx
 }
@@ -446,6 +616,72 @@ function goAlbum(id) {
             恢复
           </button>
 
+          <!-- 相册专属搜索：圆形按钮，点击向左展开椭圆搜索框，检索照片描述 -->
+          <div ref="albumSearchWrap" class="album-search-wrap">
+            <div class="album-search-pill" :class="{ open: albumSearchOpen }">
+              <input
+                ref="albumSearchInput"
+                v-model="albumSearchKw"
+                class="album-search-input"
+                type="text"
+                placeholder="搜索照片描述…"
+                aria-label="搜索相册照片描述"
+                @focus="albumSearchKw.trim() && (albumSearchPanelOpen = true)"
+                @input="onAlbumSearchInput"
+                @keydown.enter.prevent="submitAlbumSearch"
+                @keydown.esc.prevent="onAlbumSearchEsc"
+              />
+              <button
+                v-if="albumSearchOpen && albumSearchKw"
+                type="button"
+                class="album-search-clear"
+                aria-label="清空"
+                @click="clearAlbumSearch"
+              >×</button>
+              <button
+                type="button"
+                class="album-search-btn"
+                :class="{ active: albumSearchOpen }"
+                title="搜索相册描述"
+                aria-label="搜索相册"
+                @click.stop="toggleAlbumSearch"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+              </button>
+            </div>
+
+            <!-- 即时搜索结果面板（点击直接在当前相册时间轴跳转至对应锚点） -->
+            <transition name="pop">
+              <div v-if="albumSearchOpen && albumSearchPanelOpen" class="album-search-pop" @click.stop>
+                <div v-if="albumSearchLoading" class="as-state">搜索中…</div>
+                <div v-else-if="albumSearchSearched && !albumSearchItems.length" class="as-state">
+                  没有找到与「{{ albumSearchKw.trim() }}」相关的照片描述
+                </div>
+                <template v-else-if="albumSearchItems.length">
+                  <div class="as-head">匹配到 {{ albumSearchTotal }} 组照片 · 点击跳转</div>
+                  <div class="as-list">
+                    <button
+                      v-for="item in albumSearchItems"
+                      :key="item.batchId"
+                      type="button"
+                      class="as-item"
+                      @click="jumpToSearchBatch(item)"
+                    >
+                      <span class="as-thumb">
+                        <img v-if="item.cover" :src="item.cover" :alt="item.albumTitle" loading="lazy" />
+                        <span v-if="item.photoCount > 1" class="as-cnt">{{ item.photoCount }}P</span>
+                      </span>
+                      <span class="as-body">
+                        <span class="as-desc">{{ item.description }}</span>
+                        <span class="as-meta">{{ item.albumTitle }} · {{ fmtDateParts(item.takenAt).date }}</span>
+                      </span>
+                    </button>
+                  </div>
+                </template>
+              </div>
+            </transition>
+          </div>
+
           <!-- 日历索引圆形按钮（位于布局切换开关左侧） -->
           <div ref="calWrap" class="cal-wrap">
             <button
@@ -492,16 +728,8 @@ function goAlbum(id) {
                   </template>
                 </div>
 
-                <div class="cal-foot">
-                  <div class="cal-legend">
-                    <span>少</span>
-                    <i class="cal-dot lv1"></i>
-                    <i class="cal-dot lv2"></i>
-                    <i class="cal-dot lv3"></i>
-                    <i class="cal-dot lv4"></i>
-                    <span>多</span>
-                  </div>
-                  <button v-if="activeDate" type="button" class="cal-reset" @click="restoreTimelineTop">
+                <div v-if="activeDate" class="cal-foot">
+                  <button type="button" class="cal-reset" @click="restoreTimelineTop">
                     恢复顶部
                   </button>
                 </div>
@@ -587,17 +815,19 @@ function goAlbum(id) {
           <div class="axis-wrap" :class="{ 'has-more': batchHasMore }">
             <article
               v-for="(g, idx) in batches"
+              :id="'batch-' + g.id"
               :key="g.id"
               class="axis-row"
               :class="[
                 (windowStartOffset + idx) % 2 === 0 ? 'is-left' : 'is-right',
-                { 'is-anchored': activeDate && fmtDateParts(g.takenAt).iso === activeDate }
+                {
+                  'is-anchored': activeDate && fmtDateParts(g.takenAt).iso === activeDate,
+                  'is-target': highlightedBatchId === g.id
+                }
               ]"
             >
-              <!-- 照片组内容侧：组描述（类似说说） + 拼图（超过 4 张以 +N 省略） + 来源/点赞/评论 -->
+              <!-- 照片侧：拼图（超过 4 张以 +N 省略） + 相册来源与浏览量 -->
               <div class="axis-content">
-                <p v-if="g.description" class="axis-cap">{{ g.description }}</p>
-
                 <div
                   class="axis-collage"
                   :class="'c-' + Math.min((g.photos || []).length, MAX_GROUP_SHOW)"
@@ -607,7 +837,7 @@ function goAlbum(id) {
                     :key="p.id"
                     class="axis-tile"
                     :title="p.name || ''"
-                    @click="openLightboxByPhoto(p)"
+                    @click="openLightboxByPhoto(p, g)"
                   >
                     <img :src="p.url" :alt="p.name || g.description || g.albumTitle" loading="lazy" />
                     <span v-if="p.name && !(pi === MAX_GROUP_SHOW - 1 && g.photos.length > MAX_GROUP_SHOW)" class="axis-photo-name">
@@ -627,31 +857,10 @@ function goAlbum(id) {
                     来自 · {{ g.albumTitle }}<span v-if="g.photos.length > 1" class="axis-batch-cnt">（{{ g.photos.length }} 张）</span>
                   </router-link>
 
-                  <div class="axis-acts">
-                    <button
-                      class="axis-act"
-                      :class="{ on: g.liked }"
-                      type="button"
-                      @click="toggleBatchLike(g)"
-                    >
-                      <svg viewBox="0 0 24 24" width="13" height="13" :fill="g.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>
-                      {{ g.likes || 0 }}
-                    </button>
-                    <button
-                      class="axis-act"
-                      :class="{ active: openComments[g.id] }"
-                      type="button"
-                      @click="toggleComments(g.id)"
-                    >
-                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                      {{ g.comments || 0 }}
-                    </button>
-                  </div>
-                </div>
-
-                <!-- 展开的这组照片评论区（极简紧凑形态） -->
-                <div v-if="openComments[g.id]" class="batch-comments">
-                  <CommentSection :batch-id="g.id" compact />
+                  <span class="axis-views" title="浏览量">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+                    {{ g.views || 0 }}
+                  </span>
                 </div>
               </div>
 
@@ -660,10 +869,56 @@ function goAlbum(id) {
                 <span class="axis-dot"></span>
               </div>
 
-              <!-- 对侧极简日期标注 -->
+              <!-- 对侧：放大宋体锐利日期 + 偏小时间 + 照片文字描述（可展开） + 略微放大的点赞评论 -->
               <div class="axis-date">
-                <span class="axis-date-main">{{ fmtDateParts(g.takenAt).date }}</span>
-                <span class="axis-date-hm">{{ fmtDateParts(g.takenAt).hm }}</span>
+                <div class="axis-time-head">
+                  <span class="axis-date-main">{{ fmtDateParts(g.takenAt).date }}</span>
+                  <span class="axis-date-hm">{{ fmtDateParts(g.takenAt).hm }}</span>
+                </div>
+
+                <div v-if="g.description" class="axis-desc-wrap">
+                  <p
+                    v-clamp
+                    class="axis-cap"
+                    :class="{ 'is-expanded': !!expandedDesc[g.id] }"
+                  >{{ g.description }}</p>
+                  <button
+                    type="button"
+                    class="axis-expand-btn"
+                    :class="{ 'is-expanded': !!expandedDesc[g.id] }"
+                    @click="toggleDesc(g.id)"
+                  >
+                    {{ expandedDesc[g.id] ? '收起' : '展开全文' }}
+                  </button>
+                </div>
+
+                <div class="axis-acts">
+                  <button
+                    class="axis-act"
+                    :class="{ on: g.liked }"
+                    type="button"
+                    :title="g.liked ? '取消点赞' : '点赞'"
+                    @click="toggleBatchLike(g)"
+                  >
+                    <svg viewBox="0 0 24 24" width="16" height="16" :fill="g.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>
+                    <span>{{ g.likes || 0 }}</span>
+                  </button>
+                  <button
+                    class="axis-act"
+                    :class="{ active: openComments[g.id] }"
+                    type="button"
+                    title="评论"
+                    @click="toggleComments(g.id)"
+                  >
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+                    <span>{{ g.comments || 0 }}</span>
+                  </button>
+                </div>
+
+                <!-- 展开的这组照片评论区（极简紧凑形态） -->
+                <div v-if="openComments[g.id]" class="batch-comments">
+                  <CommentSection :batch-id="g.id" compact />
+                </div>
               </div>
             </article>
           </div>
@@ -873,6 +1128,195 @@ function goAlbum(id) {
   background: var(--accent-soft);
 }
 
+/* 相册专属搜索（圆形按钮向左展开为椭圆输入框） */
+.album-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.album-search-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 36px;
+  width: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 5%, var(--card));
+  overflow: hidden;
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, background 0.16s ease;
+}
+.album-search-pill.open {
+  width: 248px;
+  border-color: var(--accent);
+  background: var(--card);
+}
+.album-search-input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  opacity: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  padding: 0;
+  outline: none;
+  pointer-events: none;
+  transition: opacity 0.18s ease, padding 0.18s ease;
+}
+.album-search-pill.open .album-search-input {
+  width: auto;
+  opacity: 1;
+  padding: 0 6px 0 14px;
+  pointer-events: auto;
+}
+.album-search-input::placeholder { color: var(--text-dim); }
+.album-search-clear {
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+}
+.album-search-clear:hover { color: var(--text); background: var(--bg-alt); }
+.album-search-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: color 0.16s ease, background 0.16s ease;
+}
+.album-search-btn:hover { color: var(--accent-ink); }
+.album-search-btn.active { color: var(--accent-ink); }
+
+.album-search-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 336px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 8px;
+  box-shadow: var(--shadow);
+  z-index: 130;
+}
+.as-state {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.as-head {
+  padding: 4px 8px 8px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+.as-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.as-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: background 0.14s ease;
+}
+.as-item:hover { background: var(--bg-alt); }
+.as-thumb {
+  position: relative;
+  width: 52px;
+  height: 40px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--bg-alt);
+  flex-shrink: 0;
+}
+.as-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.as-cnt {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(12, 18, 28, 0.65);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+.as-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.as-desc {
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.as-meta {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+}
+.as-all-btn {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  border-radius: 0 0 8px 8px;
+}
+.as-all-btn:hover { background: var(--accent-soft); }
+
 /* 日历索引按钮与下拉卡片 */
 .cal-wrap {
   position: relative;
@@ -1021,28 +1465,13 @@ function goAlbum(id) {
 .cal-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
   font-size: 11px;
   color: var(--text-dim);
 }
-.cal-legend {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.cal-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  display: inline-block;
-}
-.cal-dot.lv1 { background: color-mix(in srgb, var(--accent) 24%, transparent); }
-.cal-dot.lv2 { background: color-mix(in srgb, var(--accent) 48%, transparent); }
-.cal-dot.lv3 { background: color-mix(in srgb, var(--accent) 74%, transparent); }
-.cal-dot.lv4 { background: var(--accent); }
 .cal-reset {
   border: none;
   background: transparent;
@@ -1194,6 +1623,12 @@ function goAlbum(id) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr);
   align-items: start;
+  scroll-margin-top: 90px;
+  border-radius: 14px;
+  transition: background 0.35s ease;
+}
+.axis-row.is-target {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .axis-row.is-left .axis-content {
@@ -1249,20 +1684,44 @@ function goAlbum(id) {
 .axis-date {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  padding-top: 0;
+  min-width: 0;
+}
+.axis-time-head {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
-  padding-top: 2px;
-  font-family: var(--font-mono);
+}
+.axis-row.is-right .axis-time-head {
+  align-items: flex-end;
 }
 .axis-date-main {
-  font-size: 14px;
-  font-weight: 700;
+  font-family: "Songti SC", "STSong", "SimSun", "Noto Serif SC", Georgia, "Times New Roman", serif;
+  font-size: 48px;
+  font-weight: 600;
+  line-height: 1.04;
   color: var(--text);
   letter-spacing: 0.04em;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .axis-date-hm {
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: 17px;
+  line-height: 1.25;
   color: var(--text-dim);
   opacity: 0.78;
+  margin-top: 4px;
+}
+
+.axis-desc-wrap {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.axis-row.is-right .axis-desc-wrap {
+  align-items: flex-end;
 }
 
 .axis-content {
@@ -1274,11 +1733,36 @@ function goAlbum(id) {
 .axis-cap {
   margin: 0;
   font-size: 14.5px;
-  line-height: 1.7;
+  line-height: 1.72;
   color: var(--text);
   max-width: 440px;
   white-space: pre-wrap;
   word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.axis-cap.is-expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+.axis-expand-btn {
+  display: none;
+  border: none;
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.axis-expand-btn:hover { text-decoration: underline; }
+.axis-cap.is-overflowing + .axis-expand-btn,
+.axis-expand-btn.is-expanded {
+  display: inline-block;
 }
 
 /* 同批照片拼图：1 张大图，2 张双列，3 张三列，4+ 张 2×2 并在末格叠加 +N */
@@ -1374,22 +1858,34 @@ function goAlbum(id) {
 }
 .axis-source:hover { color: var(--accent-ink); text-decoration: none; }
 
+.axis-views {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
 .axis-acts {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   flex-shrink: 0;
+  margin-top: 2px;
 }
 .axis-act {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   border: none;
   background: transparent;
   color: var(--text-dim);
   font-family: var(--font-mono);
-  font-size: 12px;
-  padding: 3px 7px;
+  font-size: 13px;
+  padding: 4px 8px;
   border-radius: 999px;
   cursor: pointer;
   transition: color 0.16s ease, background 0.16s ease;
@@ -1597,6 +2093,8 @@ function goAlbum(id) {
   .albums-head { margin-bottom: 24px; padding-bottom: 16px; }
   .albums-head .section-title { font-size: 1.3rem; }
   .head-right { width: 100%; justify-content: flex-start; }
+  .album-search-pill.open { width: min(220px, calc(100vw - 140px)); }
+  .album-search-pop { left: 0; right: auto; width: min(336px, calc(100vw - 28px)); }
   .cal-popover { left: 0; right: auto; width: min(286px, calc(100vw - 28px)); }
 
   .axis-wrap { gap: 30px; }
@@ -1615,12 +2113,18 @@ function goAlbum(id) {
   .axis-row.is-right .axis-date {
     grid-column: 2;
     grid-row: 1;
-    flex-direction: row;
-    align-items: baseline;
+    flex-direction: column;
+    align-items: flex-start;
     gap: 8px;
     text-align: left;
     padding: 0;
   }
+  .axis-row.is-right .axis-time-head,
+  .axis-row.is-right .axis-desc-wrap {
+    align-items: flex-start;
+  }
+  .axis-date-main { font-size: 34px; }
+  .axis-date-hm { font-size: 15px; }
   .axis-row.is-left .axis-content,
   .axis-row.is-right .axis-content {
     grid-column: 2;

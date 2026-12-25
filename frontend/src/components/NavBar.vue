@@ -115,14 +115,13 @@ const isPostRoute = computed(() => /^\/blog\/[^/]+$/.test(route.path))
 
 const solid = computed(() => {
   // 首页：只要不再是「压在背景图上的顶部状态」，就换成实底玻璃。
-  // 原来要求「hero 完全滚出视口」才实底，结果滚大半屏的过程中导航栏一直是透明的，
-  // 看上去像跟着页面一起走，浅色内容滑到下面时白字也看不清。
   if (route.path === '/') {
     if (homeBg.value) return !onImage.value
     return scrollY.value > 8
   }
-  if (isPostRoute.value) return glassAtTop.value
-  return false
+  // 说说页、相册页及其余非封面页由 measureGlass() 置 glassAtTop=true，
+  // 统一启用与主页一致的 .nav-solid 磨砂导航栏样式；带通栏封面的详情/个人页滚过封面后同样切换。
+  return glassAtTop.value
 })
 
 // 首页页面顶部（前 120px）：只用于「压制实底」，本身不带任何视觉样式 ——

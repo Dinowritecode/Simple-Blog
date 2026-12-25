@@ -161,6 +161,7 @@ export const api = {
   getAlbum: (id) => request(`/albums/${id}`),
   likeAlbum: (id) => request(`/albums/${id}/like`, { method: 'POST' }),
   likeAlbumBatch: (batchId) => request(`/albums/batches/${batchId}/like`, { method: 'POST' }),
+  viewAlbumBatch: (batchId) => request(`/albums/batches/${batchId}/view`, { method: 'POST' }),
   likeAlbumPhoto: (photoId) => request(`/albums/photos/${photoId}/like`, { method: 'POST' }),
   listAlbumComments: (id) => request(`/albums/${id}/comments`),
   createAlbumComment: (id, data) =>

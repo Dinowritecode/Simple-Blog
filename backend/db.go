@@ -332,17 +332,27 @@ func initDB(cfg DBConfig) error {
 		`CREATE INDEX IF NOT EXISTS idx_album_photos_album_taken ON album_photos (album_id, taken_at DESC, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_album_photos_batch ON album_photos (batch_id, id ASC)`,
 
-		// album_batches：一组上传的照片（组描述类似说说，支持整组点赞与评论）
+		// album_batches：一组上传的照片（组描述类似说说，支持整组点赞、浏览与评论）
 		`CREATE TABLE IF NOT EXISTS album_batches (
 			id          BIGSERIAL PRIMARY KEY,
 			album_id    BIGINT    NOT NULL,
 			description TEXT      NOT NULL DEFAULT '',
 			taken_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			likes       INTEGER   NOT NULL DEFAULT 0,
+			views       INTEGER   NOT NULL DEFAULT 0,
 			created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`,
+		`ALTER TABLE album_batches ADD COLUMN IF NOT EXISTS views INTEGER NOT NULL DEFAULT 0`,
 		`CREATE INDEX IF NOT EXISTS idx_album_batches_taken ON album_batches (taken_at DESC, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_album_batches_album ON album_batches (album_id, taken_at DESC, id DESC)`,
+
+		// album_batch_views：照片组浏览去重（访客 Cookie）
+		`CREATE TABLE IF NOT EXISTS album_batch_views (
+			batch_id   BIGINT      NOT NULL,
+			visitor    VARCHAR(64) NOT NULL,
+			created_at TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (batch_id, visitor)
+		)`,
 
 		// album_batch_likes：照片组点赞去重（访客 Cookie）
 		`CREATE TABLE IF NOT EXISTS album_batch_likes (

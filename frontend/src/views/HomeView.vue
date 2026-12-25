@@ -22,7 +22,7 @@ const { homeBg, heroNickname, heroDesc, heroRoles, heroAvatar, ownerNickname, ow
 // 站长账号优先：在后台「设置」里改昵称 / 换头像，首页首屏立刻同步；
 // 没填站长昵称时才退回「页面管理 → 首页文案」里的那份。
 const heroName = computed(() => ownerNickname.value || heroNickname.value)
-const heroPic = computed(() => ownerAvatar.value || heroAvatar.value)
+const heroPic = computed(() => ownerAvatar.value)
 
 // ---------- 背景图是否真的加载出来了 ----------
 // 背景图在远端（图床 / CDN / 站长自己填的地址），可能挂了、被墙了、或者只是慢。

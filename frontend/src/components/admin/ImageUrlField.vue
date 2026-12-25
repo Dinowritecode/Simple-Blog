@@ -82,13 +82,19 @@ function clear() {
         class="iuf-icon"
         type="button"
         title="预览"
+        aria-label="预览"
         :disabled="!modelValue"
         @click="previewOpen = true"
-      >👁</button>
-      <button class="iuf-icon" type="button" title="上传图片" :disabled="uploading" @click="pick">
-        {{ uploading ? '…' : '📁' }}
+      >
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
       </button>
-      <button v-if="modelValue" class="iuf-icon danger" type="button" title="移除" @click="clear">✕</button>
+      <button class="iuf-icon" type="button" title="上传图片" aria-label="上传图片" :disabled="uploading" @click="pick">
+        <span v-if="uploading">…</span>
+        <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+      </button>
+      <button v-if="modelValue" class="iuf-icon danger" type="button" title="移除" aria-label="移除" @click="clear">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+      </button>
       <input ref="fileInput" type="file" accept="image/*" hidden @change="onFileChange" />
     </div>
     <p v-if="error" class="iuf-error">{{ error }}</p>

@@ -63,7 +63,7 @@ type AlbumPhoto struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// AlbumBatch 一组上传的照片（按组显示描述、点赞与评论）
+// AlbumBatch 一组上传的照片（按组显示描述、点赞、浏览量与评论）
 type AlbumBatch struct {
 	ID          int64        `json:"id"`
 	AlbumID     int64        `json:"albumId"`
@@ -72,6 +72,7 @@ type AlbumBatch struct {
 	TakenAt     time.Time    `json:"takenAt"`
 	Likes       int          `json:"likes"`
 	Liked       bool         `json:"liked"`
+	Views       int          `json:"views"`
 	Comments    int          `json:"comments"`
 	CreatedAt   time.Time    `json:"createdAt"`
 	Photos      []AlbumPhoto `json:"photos"`
@@ -384,6 +385,7 @@ func handleListAlbumTimeline(c *gin.Context) {
 	rows, err := q.Query(
 		`SELECT b.id, b.album_id, a.title, b.description, b.taken_at, b.likes,
 		        EXISTS(SELECT 1 FROM album_batch_likes bl WHERE bl.batch_id = b.id AND bl.visitor = ?) AS liked,
+		        b.views,
 		        (SELECT COUNT(*) FROM album_batch_comments bc WHERE bc.batch_id = b.id) AS comments,
 		        b.created_at
 		 FROM album_batches b
@@ -400,7 +402,7 @@ func handleListAlbumTimeline(c *gin.Context) {
 	batches := make([]AlbumBatch, 0, limit)
 	for rows.Next() {
 		var b AlbumBatch
-		if err := rows.Scan(&b.ID, &b.AlbumID, &b.AlbumTitle, &b.Description, &b.TakenAt, &b.Likes, &b.Liked, &b.Comments, &b.CreatedAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.AlbumID, &b.AlbumTitle, &b.Description, &b.TakenAt, &b.Likes, &b.Liked, &b.Views, &b.Comments, &b.CreatedAt); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取照片组失败"})
 			return
 		}
@@ -491,6 +493,7 @@ func handleGetAlbum(c *gin.Context) {
 	rows, err := q.Query(
 		`SELECT b.id, b.album_id, ?, b.description, b.taken_at, b.likes,
 		        EXISTS(SELECT 1 FROM album_batch_likes bl WHERE bl.batch_id = b.id AND bl.visitor = ?) AS liked,
+		        b.views,
 		        (SELECT COUNT(*) FROM album_batch_comments bc WHERE bc.batch_id = b.id) AS comments,
 		        b.created_at
 		 FROM album_batches b
@@ -505,7 +508,7 @@ func handleGetAlbum(c *gin.Context) {
 	batches := make([]AlbumBatch, 0)
 	for rows.Next() {
 		var b AlbumBatch
-		if err := rows.Scan(&b.ID, &b.AlbumID, &b.AlbumTitle, &b.Description, &b.TakenAt, &b.Likes, &b.Liked, &b.Comments, &b.CreatedAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.AlbumID, &b.AlbumTitle, &b.Description, &b.TakenAt, &b.Likes, &b.Liked, &b.Views, &b.Comments, &b.CreatedAt); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取照片组失败"})
 			return
 		}
@@ -594,6 +597,30 @@ func handleLikeAlbumBatch(c *gin.Context) {
 	var likes int
 	_ = q.QueryRow(`SELECT likes FROM album_batches WHERE id = ?`, bid).Scan(&likes)
 	c.JSON(http.StatusOK, gin.H{"liked": liked, "likes": likes})
+}
+
+// handleViewAlbumBatch POST /api/albums/batches/:batchId/view（按访客 Cookie 去重计数）
+func handleViewAlbumBatch(c *gin.Context) {
+	bid, err := strconv.ParseInt(c.Param("batchId"), 10, 64)
+	if err != nil || bid <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "非法的照片组 ID"})
+		return
+	}
+	var exists int
+	if err := q.QueryRow(`SELECT COUNT(*) FROM album_batches WHERE id = ?`, bid).Scan(&exists); err != nil || exists == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "照片组不存在"})
+		return
+	}
+	v := visitorID(c)
+	res, err := q.Exec(`INSERT INTO album_batch_views (batch_id, visitor) VALUES (?, ?) ON CONFLICT DO NOTHING`, bid, v)
+	if err == nil {
+		if n, _ := res.RowsAffected(); n > 0 {
+			_, _ = q.Exec(`UPDATE album_batches SET views = views + 1 WHERE id = ?`, bid)
+		}
+	}
+	var views int
+	_ = q.QueryRow(`SELECT views FROM album_batches WHERE id = ?`, bid).Scan(&views)
+	c.JSON(http.StatusOK, gin.H{"views": views})
 }
 
 // handleLikeAlbumPhoto POST /api/albums/photos/:photoId/like

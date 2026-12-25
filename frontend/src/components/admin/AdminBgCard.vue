@@ -17,7 +17,6 @@ import ImageUrlField from './ImageUrlField.vue'
 
 const props = defineProps({
   title: { type: String, required: true },
-  icon: { type: String, default: '🖼️' },
   desc: { type: String, default: '' },
   current: { type: String, default: '' }, // 已保存的地址
   saveFn: { type: Function, required: true }, // (url) => Promise<{...}>
@@ -69,17 +68,27 @@ function clear() {
 </script>
 
 <template>
-  <div class="adm-card">
+  <div class="adm-card bg-card">
     <div class="adm-card-head">
-      <span class="adm-ico" aria-hidden="true">{{ icon }}</span>
       <div class="adm-card-title">
-        <h3>{{ title }}</h3>
+        <h3><span class="card-bar"></span>{{ title }}</h3>
         <p v-html="desc"></p>
       </div>
+      <span class="bg-status" :class="{ on: !!current }">
+        <i class="adm-dot" :class="{ on: !!current }"></i>{{ current ? '已应用' : '默认' }}
+      </span>
     </div>
 
     <div class="adm-card-body">
-      <!-- 只显示地址：点 👁 才在小窗里看效果，不占版面 -->
+      <!-- 紧凑视觉预览条：一眼看清当前背景效果 -->
+      <div class="bg-thumb" :class="{ empty: !input }">
+        <img v-if="input" :src="input" :alt="title" />
+        <div v-else class="bg-thumb-empty">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="M21 16l-5-5-6 6" /></svg>
+          <span>{{ emptyText }}</span>
+        </div>
+      </div>
+
       <ImageUrlField
         v-model="input"
         :aspect="bgAspect"
@@ -91,9 +100,7 @@ function clear() {
     </div>
 
     <div class="adm-card-foot">
-      <span class="adm-hint">
-        <i class="adm-dot" :class="{ on: !!current }"></i>{{ current ? '已应用' : emptyText }}
-      </span>
+      <span class="adm-hint">支持本地上传裁剪或外链图片</span>
       <div class="btns">
         <button class="btn-sm ghost" :disabled="!input" @click="clear">清除</button>
         <button class="btn-sm" :disabled="saving || input === current" @click="save">
@@ -103,3 +110,65 @@ function clear() {
     </div>
   </div>
 </template>
+
+<style scoped>
+.bg-card .adm-card-head {
+  align-items: center;
+  justify-content: space-between;
+}
+.bg-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-bar {
+  width: 3px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--adm-blue);
+  flex-shrink: 0;
+}
+.bg-status {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  color: var(--adm-muted);
+  background: var(--adm-bg);
+  border: 1px solid var(--adm-border);
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.bg-status.on {
+  color: var(--adm-blue);
+  background: var(--adm-blue-soft);
+  border-color: color-mix(in srgb, var(--adm-blue) 24%, transparent);
+}
+.bg-thumb {
+  width: 100%;
+  height: 142px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--adm-border);
+  background: var(--adm-bg);
+  margin-bottom: 14px;
+}
+.bg-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.bg-thumb-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--adm-muted);
+  font-size: 12.5px;
+}
+</style>

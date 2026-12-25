@@ -20,6 +20,7 @@ import LevelHeart from '../components/messenger/LevelHeart.vue'
 import { useAuth } from '../composables/useAuth'
 import { useMessenger } from '../composables/useMessenger'
 import { useSite } from '../composables/useSite'
+import { cleanName } from '../utils/splitName'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,14 +32,15 @@ const { open: openMessenger } = useMessenger()
 const TABS = [
   { key: 'all', label: '全部' },
   { key: 'post', label: '文章' },
+  { key: 'album', label: '相册' },
   { key: 'category', label: '分类' },
   { key: 'tag', label: '标签' },
   { key: 'user', label: '用户' }
 ]
 const PREVIEW = 6 // 「全部」标签页里每类先露几条
 const EMPTY_RESULT = {
-  posts: [], categories: [], tags: [], users: [],
-  totals: { posts: 0, categories: 0, tags: 0, users: 0 },
+  posts: [], albums: [], categories: [], tags: [], users: [],
+  totals: { posts: 0, albums: 0, categories: 0, tags: 0, users: 0 },
   usersLocked: false
 }
 
@@ -176,6 +178,19 @@ function switchTab(key) {
   router.replace({ path: '/search', query })
 }
 
+// 点相册搜索结果：跳到平铺式相册详情页并定位到对应照片组
+function goAlbumBatch(item) {
+  router.push({ path: `/albums/${item.albumId}`, query: { batch: String(item.batchId) } })
+}
+
+function fmtAlbumDate(s) {
+  if (!s) return ''
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) return ''
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`
+}
+
 // 点分类 / 标签：跳到博客列表页按该分类 / 标签筛选
 function goCategory(name) {
   router.push({ path: '/blog', query: { category: name } })
@@ -240,10 +255,10 @@ function gotoPage(p) {
 }
 
 // ---------- 展示辅助 ----------
-// 四类命中数之和
+// 五类命中数之和
 const totalHits = computed(() => {
   const t = res.value.totals || {}
-  return (t.posts || 0) + (t.categories || 0) + (t.tags || 0) + (t.users || 0)
+  return (t.posts || 0) + (t.albums || 0) + (t.categories || 0) + (t.tags || 0) + (t.users || 0)
 })
 
 // 是否真的「什么都没搜到」。
@@ -253,15 +268,16 @@ const nothingFound = computed(
   () => totalHits.value === 0 && !(res.value.usersLocked && tab.value === 'user')
 )
 
-// 「用户」被锁、但文章/分类/标签里有结果时，在「全部」页末尾补一张小提示卡
+// 「用户」被锁、但其它类里有结果时，在「全部」页末尾补一张小提示卡
 const showLockedHintInAll = computed(
   () =>
     res.value.usersLocked &&
-    !!((res.value.totals || {}).posts || (res.value.totals || {}).categories || (res.value.totals || {}).tags)
+    !!((res.value.totals || {}).posts || (res.value.totals || {}).albums || (res.value.totals || {}).categories || (res.value.totals || {}).tags)
 )
 
 // 「全部」页里每类截断显示
 const previewPosts = computed(() => (res.value.posts || []).slice(0, PREVIEW))
+const previewAlbums = computed(() => (res.value.albums || []).slice(0, PREVIEW))
 const previewCats = computed(() => (res.value.categories || []).slice(0, PREVIEW))
 const previewTags = computed(() => (res.value.tags || []).slice(0, PREVIEW))
 const previewUsers = computed(() => (res.value.users || []).slice(0, PREVIEW))
@@ -270,6 +286,7 @@ const previewUsers = computed(() => (res.value.users || []).slice(0, PREVIEW))
 function tabCount(key) {
   const t = res.value.totals || {}
   if (key === 'post') return t.posts || 0
+  if (key === 'album') return t.albums || 0
   if (key === 'category') return t.categories || 0
   if (key === 'tag') return t.tags || 0
   if (key === 'user') return t.users || 0
@@ -278,7 +295,7 @@ function tabCount(key) {
 
 // 用户行 / 头像用的展示名（后端已经做过「昵称为空退回邮箱前缀」的兜底）
 function initial(name) {
-  return (name || '?').trim()[0] || '?'
+  return (cleanName(name) || '?').trim()[0] || '?'
 }
 </script>
 
@@ -286,7 +303,7 @@ function initial(name) {
   <section class="section search-page">
     <div class="search-inner">
       <h1 class="search-title">搜索<span class="accent">Search</span></h1>
-      <p class="search-sub">在文章、分类、标签和用户里找东西</p>
+      <p class="search-sub">在文章、相册、分类、标签和用户里找东西</p>
 
       <!-- 搜索框 -->
       <div class="sbox">
@@ -297,7 +314,7 @@ function initial(name) {
           class="sbox-input"
           type="search"
           autocomplete="off"
-          placeholder="搜索文章 / 分类 / 标签 / 用户…"
+          placeholder="搜索文章 / 相册描述 / 分类 / 标签 / 用户…"
           aria-label="站内搜索"
           @input="onInput"
           @keydown.enter.prevent="submit"
@@ -343,6 +360,33 @@ function initial(name) {
             </header>
             <div class="sgrid">
               <PostCard v-for="p in previewPosts" :key="p.id" :post="p" />
+            </div>
+          </section>
+
+          <!-- 相册 -->
+          <section v-if="previewAlbums.length" class="sgroup">
+            <header class="sgroup-head">
+              <h2>相册<span class="sgroup-n">{{ res.totals.albums }}</span></h2>
+              <button v-if="res.totals.albums > previewAlbums.length" class="slink" @click="switchTab('album')">
+                查看全部 {{ res.totals.albums }} 组 →
+              </button>
+            </header>
+            <div class="salbums">
+              <button v-for="a in previewAlbums" :key="a.batchId" class="salbum-item" @click="goAlbumBatch(a)">
+                <span class="salbum-thumb">
+                  <img v-if="a.cover" :src="a.cover" :alt="a.albumTitle" loading="lazy" />
+                  <span v-if="a.photoCount > 1" class="salbum-cnt">{{ a.photoCount }}P</span>
+                </span>
+                <span class="salbum-body">
+                  <span class="salbum-desc">{{ a.description }}</span>
+                  <span class="salbum-meta">
+                    <span>{{ a.albumTitle }}</span>
+                    <span>·</span>
+                    <span>{{ fmtAlbumDate(a.takenAt) }}</span>
+                  </span>
+                </span>
+                <span class="svrow-go">→</span>
+              </button>
             </div>
           </section>
 
@@ -432,6 +476,33 @@ function initial(name) {
               <span class="spager-info">{{ postPage }} / {{ postPages }}</span>
               <button class="btn btn-ghost" :disabled="postPage >= postPages" @click="gotoPage(postPage + 1)">下一页 →</button>
             </div>
+          </template>
+        </template>
+
+        <!-- ============ 相册（按照片描述匹配，点击跳转平铺相册对应位置） ============ -->
+        <template v-else-if="tab === 'album'">
+          <div v-if="!(res.albums || []).length" class="sstate">没有匹配的相册照片描述</div>
+          <template v-else>
+            <div class="salbums">
+              <button v-for="a in res.albums" :key="a.batchId" class="salbum-item" @click="goAlbumBatch(a)">
+                <span class="salbum-thumb">
+                  <img v-if="a.cover" :src="a.cover" :alt="a.albumTitle" loading="lazy" />
+                  <span v-if="a.photoCount > 1" class="salbum-cnt">{{ a.photoCount }}P</span>
+                </span>
+                <span class="salbum-body">
+                  <span class="salbum-desc">{{ a.description }}</span>
+                  <span class="salbum-meta">
+                    <span>{{ a.albumTitle }}</span>
+                    <span>·</span>
+                    <span>{{ fmtAlbumDate(a.takenAt) }}</span>
+                  </span>
+                </span>
+                <span class="svrow-go">→</span>
+              </button>
+            </div>
+            <p v-if="res.totals.albums > res.albums.length" class="shint">
+              只显示前 {{ res.albums.length }} 组相册记录，输入更具体的关键字可以缩小范围
+            </p>
           </template>
         </template>
 
@@ -831,6 +902,84 @@ function initial(name) {
 /* 「全部」页末尾那张小提示卡：紧凑一点，别抢正文的视觉重量 */
 .slock.compact { padding: 18px 20px; }
 .slock.compact .slock-desc { margin-bottom: 12px; }
+
+/* ---------- 相册照片描述搜索结果 ---------- */
+.salbums {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.salbum-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.salbum-item:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 4%, var(--card));
+}
+.salbum-thumb {
+  position: relative;
+  width: 68px;
+  height: 52px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-alt);
+  flex-shrink: 0;
+}
+.salbum-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.salbum-cnt {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(12, 18, 28, 0.65);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.3;
+}
+.salbum-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.salbum-desc {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.salbum-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+}
 
 /* ---------- 分页 ---------- */
 .spager {

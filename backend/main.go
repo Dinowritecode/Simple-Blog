@@ -190,6 +190,7 @@ func main() {
 		api.GET("/albums/calendar", handleGetAlbumCalendar)                  // 相册时间轴日历索引（按天聚合照片数）
 		api.GET("/albums/timeline", handleListAlbumTimeline)                 // 跨相册日期主轴照片组流（支持按日期跳转与双向窗口分页）
 		api.POST("/albums/batches/:batchId/like", handleLikeAlbumBatch)      // 点赞照片组 / 取消
+		api.POST("/albums/batches/:batchId/view", handleViewAlbumBatch)      // 记录照片组浏览量（同访客去重）
 		api.GET("/albums/batches/:batchId/comments", handleListBatchComments) // 照片组评论列表（公开）
 		api.POST("/albums/photos/:photoId/like", handleLikeAlbumPhoto)       // 点赞单张照片 / 取消
 		api.GET("/albums/:id", handleGetAlbum)                               // 完整相册 + 照片组 + 活跃度热力图

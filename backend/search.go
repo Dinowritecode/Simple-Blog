@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -56,9 +57,21 @@ type SearchUser struct {
 	Role     string `json:"role"` // admin / user
 }
 
+// SearchAlbumBatch 搜索命中的相册照片组（匹配照片组描述，点击跳转到平铺相册页对应位置）。
+type SearchAlbumBatch struct {
+	BatchID     int64     `json:"batchId"`
+	AlbumID     int64     `json:"albumId"`
+	AlbumTitle  string    `json:"albumTitle"`
+	Description string    `json:"description"`
+	Cover       string    `json:"cover"`
+	PhotoCount  int       `json:"photoCount"`
+	TakenAt     time.Time `json:"takenAt"`
+}
+
 // SearchTotals 每一类的命中总数（前端用它显示「查看全部 N 条」）。
 type SearchTotals struct {
 	Posts      int64 `json:"posts"`
+	Albums     int64 `json:"albums"`
 	Categories int64 `json:"categories"`
 	Tags       int64 `json:"tags"`
 	Users      int64 `json:"users"`
@@ -66,13 +79,14 @@ type SearchTotals struct {
 
 // SearchResult 综合搜索的响应体。
 type SearchResult struct {
-	Q           string           `json:"q"`
-	Posts       []PostListItem   `json:"posts"`
-	Categories  []SearchCategory `json:"categories"`
-	Tags        []SearchTag      `json:"tags"`
-	Users       []SearchUser     `json:"users"`
-	Totals      SearchTotals     `json:"totals"`
-	UsersLocked bool             `json:"usersLocked"` // 未登录：用户搜索被锁
+	Q           string             `json:"q"`
+	Posts       []PostListItem     `json:"posts"`
+	Albums      []SearchAlbumBatch `json:"albums"`
+	Categories  []SearchCategory   `json:"categories"`
+	Tags        []SearchTag        `json:"tags"`
+	Users       []SearchUser       `json:"users"`
+	Totals      SearchTotals       `json:"totals"`
+	UsersLocked bool               `json:"usersLocked"` // 未登录：用户搜索被锁
 }
 
 // ------------------------------------------------------------
@@ -332,6 +346,51 @@ func searchUsers(keyword string, selfID int64, limit int) ([]SearchUser, int64) 
 	return items, total
 }
 
+// searchAlbumBatches 搜相册照片组（按照片描述 description 模糊匹配），按拍摄时间倒序。
+func searchAlbumBatches(keyword string, limit int) ([]SearchAlbumBatch, int64) {
+	ensureLegacyPhotoBatches()
+	like := likeContains(keyword)
+
+	var total int64
+	if err := q.QueryRow(
+		`SELECT COUNT(*) FROM album_batches b
+		 JOIN albums a ON a.id = b.album_id
+		 WHERE b.description <> '' AND b.description ILIKE ?
+		   AND EXISTS(SELECT 1 FROM album_photos p WHERE p.batch_id = b.id)`,
+		like,
+	).Scan(&total); err != nil {
+		return []SearchAlbumBatch{}, 0
+	}
+
+	rows, err := q.Query(
+		`SELECT b.id, b.album_id, a.title, b.description,
+		        COALESCE((SELECT p.url FROM album_photos p WHERE p.batch_id = b.id ORDER BY p.id ASC LIMIT 1), '') AS cover,
+		        (SELECT COUNT(*) FROM album_photos p WHERE p.batch_id = b.id) AS photo_count,
+		        b.taken_at
+		 FROM album_batches b
+		 JOIN albums a ON a.id = b.album_id
+		 WHERE b.description <> '' AND b.description ILIKE ?
+		   AND EXISTS(SELECT 1 FROM album_photos p WHERE p.batch_id = b.id)
+		 ORDER BY b.taken_at DESC, b.id DESC
+		 LIMIT ?`,
+		like, limit,
+	)
+	if err != nil {
+		return []SearchAlbumBatch{}, 0
+	}
+	defer rows.Close()
+
+	items := []SearchAlbumBatch{}
+	for rows.Next() {
+		var it SearchAlbumBatch
+		if err := rows.Scan(&it.BatchID, &it.AlbumID, &it.AlbumTitle, &it.Description, &it.Cover, &it.PhotoCount, &it.TakenAt); err != nil {
+			return []SearchAlbumBatch{}, 0
+		}
+		items = append(items, it)
+	}
+	return items, total
+}
+
 // ------------------------------------------------------------
 // 接口
 // ------------------------------------------------------------
@@ -352,6 +411,7 @@ func handleSearch(c *gin.Context) {
 	res := SearchResult{
 		Q:           keyword,
 		Posts:       []PostListItem{},
+		Albums:      []SearchAlbumBatch{},
 		Categories:  []SearchCategory{},
 		Tags:        []SearchTag{},
 		Users:       []SearchUser{},
@@ -363,6 +423,7 @@ func handleSearch(c *gin.Context) {
 	}
 
 	res.Posts, res.Totals.Posts = searchPosts(keyword, limit)
+	res.Albums, res.Totals.Albums = searchAlbumBatches(keyword, limit)
 	res.Categories, res.Totals.Categories = searchCategories(keyword, limit)
 	res.Tags, res.Totals.Tags = searchTags(keyword, limit)
 
